@@ -1,0 +1,8 @@
+.build/
+.local/
+Previews/
+
+.env*
+/*.png
+.DS_Store
+*.pending

@@ -1,0 +1,26 @@
+import Foundation
+@main struct ReaderChecks {
+    static func main() throws {
+        let sample="Section\n\u{fffc}\n\nHeadline\nText\nFollow\nFollow us on Apple News\nBy Editor\nCaption\nRead More\nUnrelated"
+        let lines=Article.cleaned(sample)
+        precondition(lines==["Section","Headline","Text","By Editor","Caption"])
+        precondition(Article.imageSlots(raw:sample,lines:lines)==[1])
+        precondition(Article.identity("Original - Publisher",lines)==Article.identity("Alias - Publisher",lines))
+        precondition(Article.identity("Original - Publisher",lines) != Article.identity("Original - Publisher",lines+["Changed"]))
+        precondition(Article.identity("Original - Publisher",lines) != Article.identity("Original - Other",lines))
+        precondition(NewsEngine.plan(start:0,lines:lines,eligible:[0,1,2,3])==[0,1,2,3])
+        precondition(NewsEngine.plan(start:0,lines:lines,eligible:[0,2,3])==[0])
+        precondition(NewsEngine.plan(start:0,lines:[String(repeating:"a",count:3200),"b"],eligible:[0,1])==[0])
+        precondition(NewsEngine.plan(start:0,lines:[String(repeating:"a",count:3201)],eligible:[0]).isEmpty)
+        let short=Array(repeating:"Hello.",count:12)
+        precondition(NewsEngine.plan(start:0,lines:short,eligible:Set(short.indices))==Array(0..<8))
+        let lead=Array(short.prefix(6))+[String(repeating:"a",count:287),"next"]
+        precondition(NewsEngine.plan(start:0,lines:lead,eligible:Set(lead.indices),kinds:[6:"正文"])==Array(0...6))
+        let context=["omit","ABC","DEF","omit","GHI","JKL","omit"]
+        let known=[1:"正文",2:"正文",4:"正文",5:"正文"]
+        precondition(NewsEngine.neighbor(lines:context,kinds:known,from:2,step:-1,limit:5)=="C\nDEF")
+        precondition(NewsEngine.neighbor(lines:context,kinds:known,from:4,step:1,limit:100)=="GHI\nJKL")
+        precondition(NewsEngine.neighbor(lines:context,kinds:known,from:3,step:1,limit:100)=="")
+        print("PASS article boundary, attachments, aliases, change detection, publisher separation, batching, gaps and size limit")
+    }
+}

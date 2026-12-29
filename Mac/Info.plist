@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.applenewscn.reader</string>
+<key>CFBundleName</key><string>AppleNewsCN</string>
+<key>CFBundleDisplayName</key><string>AppleNewsCN</string>
+<key>CFBundleExecutable</key><string>AppleNewsCN</string>
+<key>CFBundleIconFile</key><string>AppIcon.icns</string>
+<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0.2</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSMultipleInstancesProhibited</key><true/>
+<key>LSApplicationCategoryType</key><string>public.app-category.news</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSScreenCaptureUsageDescription</key><string>仅在本机截取 News 文章窗口的原刊版式，未授权时可使用文本阅读。</string>
+</dict></plist>
