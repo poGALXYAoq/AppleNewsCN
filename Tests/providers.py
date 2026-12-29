@@ -46,7 +46,13 @@ class Fixture(BaseHTTPRequestHandler):
         assert json.loads(source)["blocks"][1]["source"] == "A station"
         if request["model"] == "tuned":
             assert "context" not in json.loads(source)
-            assert not {"temperature", "reasoning", "reasoning_effort", "service_tier"}.intersection(request)
+            assert "temperature" not in request and request["service_tier"] == "priority"
+            if self.path == "/v1/chat/completions":
+                assert request["reasoning_effort"] == "high" and "reasoning" not in request
+            else:
+                assert request["reasoning"] == {"effort": "high"} and "reasoning_effort" not in request
+        else:
+            assert not {"reasoning", "reasoning_effort", "service_tier"}.intersection(request)
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(reply).encode())

@@ -161,7 +161,6 @@ struct ServiceSettings:View {
             guard text != draft.base else{return}
             draft.base=text
             draft.service = .chat
-            draft.resetModelOptions()
             secret="";models=[];filter="";stored=draft.hasKey
         })
     }
@@ -169,7 +168,6 @@ struct ServiceSettings:View {
         Binding(get:{draft.model},set:{id in
             guard id != draft.model else{return}
             draft.model=id
-            draft.resetModelOptions()
         })
     }
     private var effort:Binding<String> {
@@ -216,19 +214,18 @@ struct ServiceSettings:View {
                 }.frame(height:116)
             }
             Divider()
-            if !draft.capabilities.efforts.isEmpty {
-                Picker("推理强度",selection:effort){
-                    Text("默认").tag("auto")
-                    ForEach(draft.capabilities.efforts,id:\.self){level in
-                        Text(names[level] ?? level).tag(level)
-                    }
-                }.help("推理越强，通常等待越久。")
-            }
-            if draft.capabilities.priority {
-                Picker("处理速度",selection:Binding(get:{draft.fast},set:{draft.options.priority=$0})){
-                    Text("默认").tag(false)
-                    Text("快速（额外计费）").tag(true)
-                }.pickerStyle(.segmented)
+            Picker("推理强度",selection:effort){
+                Text("跟随服务商").tag("auto")
+                ForEach(draft.capabilities.selectableEfforts,id:\.self){level in
+                    Text(names[level] ?? level).tag(level)
+                }
+            }.help("跟随服务商时不发送推理参数。")
+            Picker("处理速度",selection:Binding(get:{draft.fast},set:{draft.options.priority=$0 ? true:nil})){
+                Text("跟随服务商").tag(false)
+                Text("快速（可能加价）").tag(true)
+            }.pickerStyle(.segmented)
+            if draft.unverifiedOptions {
+                Text("服务商可能不支持所选参数，建议先测试。").foregroundStyle(.secondary).font(.caption)
             }
             Toggle("参考上下文，统一译名",isOn:$draft.options.context)
                 .help("附带标题、邻段和此前译文。")

@@ -43,6 +43,23 @@ import Cocoa
         official.base="https://gateway.example.org/v1"
         let unknown=try payload(official)
         precondition(unknown["reasoning"]==nil && unknown["reasoning_effort"]==nil && unknown["service_tier"]==nil)
+        var custom=Provider(service:.chat,base:"https://gateway.example.org/v1",model:"custom-model")
+        precondition(custom.capabilities.selectableEfforts.contains("low"))
+        custom.options.effort="low"
+        let onlyEffort=try payload(custom)
+        precondition(onlyEffort["reasoning_effort"] as? String=="low" && onlyEffort["service_tier"]==nil)
+        custom.options=Tuning(priority:true)
+        let onlySpeed=try payload(custom)
+        precondition(custom.unverifiedOptions && onlySpeed["service_tier"] as? String=="priority" && onlySpeed["reasoning_effort"]==nil)
+        custom.model="another-model"
+        let switched=try payload(custom)
+        precondition(switched["service_tier"]==nil && switched["reasoning_effort"]==nil)
+        custom.options.effort="none"
+        let disabled=try payload(custom)
+        precondition(disabled["reasoning_effort"] as? String=="none")
+        custom.resetModelOptions()
+        let reset=try payload(custom)
+        precondition(reset["service_tier"]==nil && reset["reasoning_effort"]==nil)
         let full=Provider(service:.chat,base:provider.base+"/responses",model:"fixture")
         let endpoint=try full.endpoint()
         precondition(endpoint.path=="/v1/responses" && full.api == .responses)
@@ -51,8 +68,8 @@ import Cocoa
         var compatible=Provider(service:.chat,base:"https://api.deepseek.com/v1",model:"deepseek-flash")
         compatible.options=Tuning(effort:"high",priority:true)
         let compatibleBody=try payload(compatible)
-        precondition(compatibleBody["reasoning_effort"] as? String=="high" && compatibleBody["service_tier"]==nil)
-        print("PASS legacy config, automatic routing, capability gating and default billing")
+        precondition(compatibleBody["reasoning_effort"] as? String=="high" && compatibleBody["service_tier"] as? String=="priority")
+        print("PASS legacy config, routing, optional overrides, omitted defaults and model reset")
         let models=try await provider.models(secret:"fixture")
         precondition(models==["alpha","beta"])
         var tuned=provider
@@ -97,7 +114,7 @@ import Cocoa
         precondition(lanes.reserve(a) && backend.cached(0)=="城市" && secondCache.cached(0)=="另一座城市")
         var unsupported=provider
         unsupported.options.effort="high"
-        precondition(unsupported.namespace==a)
+        precondition(unsupported.namespace != a)
         unsupported.options.context=false
         precondition(unsupported.namespace != a)
         var bad=provider;bad.model="reordered"

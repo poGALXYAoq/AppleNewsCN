@@ -18,7 +18,7 @@
 - **处理速度**：快速档可能额外收费，是否可用以账号权限为准。默认跟随服务商设置。
 - **参考上下文**：附带标题、邻段和已有译文，帮助统一译名。
 
-仅在本机能力表明确支持时显示推理和速度选项。更改地址或模型后，两项回到默认。更改推理或上下文会使用独立缓存；只改速度仍可复用译文。
+所有 API 模型都显示这两项。「跟随服务商」表示请求中不传对应参数；「关闭」则会明确发送 `none`。已知模型按能力表提供推理档位，其他模型提供通用选项，是否生效取决于接口。更换地址或模型时恢复默认。更改推理或上下文会使用独立缓存；只改速度仍可复用译文。
 
 ## 费用与重试
 
@@ -44,6 +44,6 @@ In **译 → 翻译服务**, choose OpenAI or **OpenAI 兼容** (compatible endp
 
 OpenAI defaults to Responses for structured output. Other new base URLs default to Chat Completions. Full URLs ending in `/chat/completions` or `/responses` are also accepted. Remote endpoints require HTTPS and a key. Loopback services such as `http://127.0.0.1:11434/v1` can use HTTP without a key. Keys are stored by address in the login Keychain.
 
-Reasoning effort and priority processing appear only for known model/endpoint combinations. The default omits both parameters. Priority processing may cost extra.
+All API models show reasoning effort and speed. **跟随服务商** omits the corresponding parameter. Unknown endpoints may reject or ignore manual overrides. Priority processing may cost extra.
 
 Custom services may charge for translation and tests. The app never switches providers automatically. Reopening an article or manually resending unconfirmed requests may result in additional charges. See [Privacy](PRIVACY.md) for what is sent and stored.

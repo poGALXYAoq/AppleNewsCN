@@ -46,6 +46,9 @@ struct ModelCapabilities:Decodable {
     let efforts:[String]
     let priority:Bool
     static let basic=ModelCapabilities(efforts:[],priority:false)
+    var selectableEfforts:[String] {
+        efforts.isEmpty ? ["none","minimal","low","medium","high","xhigh","max"]:efforts
+    }
     private static let table:[String:ModelCapabilities]={
         #if BUNDLE_APP
         guard let file=Bundle.main.url(forResource:"ModelCatalog",withExtension:"json") else{return [:]}
@@ -71,8 +74,12 @@ struct ModelCapabilities:Decodable {
 
 struct Provider:Codable,Equatable {
     var service:Service = .apple
-    var base="https://api.openai.com/v1"
-    var model=Terra.name
+    var base="https://api.openai.com/v1" {
+        didSet {if oldValue != base {resetModelOptions()}}
+    }
+    var model=Terra.name {
+        didSet {if oldValue != model {resetModelOptions()}}
+    }
     var vendor:Vendor?
     var tuning:Tuning?
     var options:Tuning {
@@ -105,10 +112,13 @@ struct Provider:Codable,Equatable {
         local ? .basic:ModelCapabilities.lookup(root:root,service:api,model:model)
     }
     var effort:String? {
-        guard let value=options.effort,capabilities.efforts.contains(value) else{return nil}
+        guard !local,let value=options.effort,capabilities.selectableEfforts.contains(value) else{return nil}
         return value
     }
-    var fast:Bool {options.priority==true && capabilities.priority}
+    var fast:Bool {!local && options.priority==true}
+    var unverifiedOptions:Bool {
+        (effort != nil && capabilities.efforts.isEmpty) || (fast && !capabilities.priority)
+    }
     mutating func resetModelOptions(){
         options.effort=nil;options.priority=nil
     }
@@ -241,6 +251,9 @@ struct Provider:Codable,Equatable {
             let rules=NewsEngine.rules + "\n只返回 JSON 对象 {\"translations\":[{\"id\":0,\"zh\":\"译文\"}]}，id 必须使用输入中的编号，译文内不用换行。"
             payload=["model":model,"messages":[["role":"system","content":rules],["role":"user","content":input]]]
         }
+        // Defaults are omitted entirely. Neither JSON null nor "none" means
+        // "use the provider default" on all compatible endpoints.
+        for field in ["reasoning","reasoning_effort","service_tier"] {payload.removeValue(forKey:field)}
         if let effort {
             if api == .chat {payload["reasoning_effort"]=effort}
             else {
