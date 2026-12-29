@@ -9,6 +9,10 @@ final class Sheet:NSView {
     var chinese=false
     var bodySize:CGFloat=19
     var spacious=false
+    var reflowText=false
+    var columnWidth:CGFloat=640
+    var englishSize:CGFloat=18
+    var serif=true
     var pictures=[Int:NSImage]()
     var strips=[Int:[(CGRect,NSImage)]]()
     var coverage=[Int:CGFloat]()
@@ -91,7 +95,9 @@ final class Sheet:NSView {
             style.alignment=align
             style.minimumLineHeight=line;style.maximumLineHeight=line
             let font:NSFont
-            if english && weight == .regular {font=NSFont(name:"TimesNewRomanPSMT",size:size)!}
+            if english && weight == .regular && (!reflowText || serif) {
+                font=NSFont(name:reflowText ? "Georgia":"TimesNewRomanPSMT",size:size) ?? .systemFont(ofSize:size)
+            }
             else if !english {
                 let family=weight == .bold || weight == .semibold ? "PingFangSC-Semibold":"PingFangSC-Medium"
                 font=NSFont(name:family,size:size) ?? NSFont.systemFont(ofSize:size,weight:weight)
@@ -104,12 +110,12 @@ final class Sheet:NSView {
             paints.append((rect,{str.draw(with:rect,options:[.usesLineFragmentOrigin,.usesFontLeading])}))
             y+=h
         }
-        if let mast=pictures[-100000]{image(mast);y+=20}else{y+=32}
+        if !reflowText,let mast=pictures[-100000]{image(mast);y+=20}else{y+=32}
         let normal=pieces.values.filter{$0.id>=0 && source.indices.contains($0.id) && source[$0.id].count>200}.map{$0.box.width}.sorted()
         let base=normal.isEmpty ? 610:normal[normal.count/2]
         for i in source.indices {
-            if let pic=pictures[-1-i] {image(pic);y+=9}
-            else if let p=pieces[-1-i],let fragments=strips[-1-i],!fragments.isEmpty,coverage[-1-i,default:0]>0 {
+            if !reflowText,let pic=pictures[-1-i] {image(pic);y+=9}
+            else if !reflowText,let p=pieces[-1-i],let fragments=strips[-1-i],!fragments.isEmpty,coverage[-1-i,default:0]>0 {
                 let partial=NSImage(size:p.box.size,flipped:true){ _ in
                     for (box,sub) in fragments{sub.draw(in:box,from:.zero,operation:.copy,fraction:1,respectFlipped:true,hints:nil)}
                     return true
@@ -120,12 +126,17 @@ final class Sheet:NSView {
             let p=pieces[i],kind=p?.kind ?? "正文"
             let heading=kind=="标题" || kind=="小标题",caption=kind=="图注或栏目" || kind=="署名"
             let quote=kind=="小标题" && (p?.box.width ?? base)<base*0.94
-            let centered=quote || (base<600 && i<6 && source[i].count<180)
+            let centered = !reflowText && (quote || (base<600 && i<6 && source[i].count<180))
             let align:NSTextAlignment=centered ? .center:.left
-            column=min(width-44,max(200,p?.box.width ?? base))
-            let size:CGFloat=heading ? min(38,max(24,(p?.line ?? 32)*0.68)):caption ? 15:kind=="副题" ? 21:bodySize
+            column=min(width-44,reflowText ? columnWidth:max(200,p?.box.width ?? base))
+            let headingSize=reflowText ? min(width<540 ? 26:34,bodySize+10):min(38,max(24,(p?.line ?? 32)*0.68))
+            let size:CGFloat=heading ? headingSize:caption ? 15:kind=="副题" ? 21:bodySize
             if !chinese {
-                if let pic=pictures[i]{image(pic)}
+                if reflowText {
+                    let english=heading ? headingSize:caption ? 14:englishSize
+                    text(source[i],english,heading ? .bold:.regular,align,0.82,ceil(english*(spacious ? 1.7:1.46)),true)
+                }
+                else if let pic=pictures[i]{image(pic)}
                 else {text(source[i],heading ? size+6:caption ? 14:21,heading ? .bold:.regular,align,0.97,heading ? size+13:caption ? 19:27,true)}
                 y+=caption ? 5:11
             }
@@ -135,7 +146,7 @@ final class Sheet:NSView {
                 let weight:NSFont.Weight=heading || kind=="副题" ? .semibold:.medium
                 text(zh[i],size,weight,align,1,ceil(size*(heading ? 1.44:spacious ? 1.85:1.58)))
             }
-            y+=max(10,gaps[i+1] ?? 22)
+            y+=reflowText ? (caption ? 14:spacious ? 32:24):max(10,gaps[i+1] ?? 22)
         }
         setFrameSize(CGSize(width:width,height:y+75));needsDisplay=true
     }

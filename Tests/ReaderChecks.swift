@@ -13,6 +13,15 @@ import Foundation
         precondition(NewsEngine.plan(start:0,lines:[String(repeating:"a",count:3200),"b"],eligible:[0,1])==[0])
         precondition(NewsEngine.plan(start:0,lines:[String(repeating:"a",count:3201)],eligible:[0]).isEmpty)
         let short=Array(repeating:"Hello.",count:12)
+        var queue=ReadingQueue()
+        var translations=Array(repeating:"",count:34)
+        queue.observe([26,27,28],translations:translations)
+        queue.observe([31,32,33],translations:translations)
+        precondition(queue.next(in:Set(26...33),near:31...33,local:false)==31)
+        for i in 31...33 {translations[i]="已译"}
+        queue.observe([31,32,33],translations:translations)
+        precondition(queue.next(in:Set(26...30),near:31...33,local:false)==26)
+        precondition(queue.next(in:[29,30],near:31...33,local:false)==nil)
         let credit="BY EDITOR\u{2028}Updated today"
         let promo="A\nNews with no agenda\nGet the AP News app for free\nFollow on Apple News\nB\nEmail Newsletters\nDirect To Your Inbox\nGet the latest breaking news now\n+\nC"
         precondition(Article.cleaned(promo)==["A","B","C"])

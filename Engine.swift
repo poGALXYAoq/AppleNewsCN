@@ -1,6 +1,20 @@
 import Foundation
 import Darwin
 
+// Remember blocks that actually entered the viewport while another batch
+// was running. Never infer a reading range from a scrollbar jump.
+struct ReadingQueue {
+    private(set) var waiting=Set<Int>()
+    mutating func observe(_ visible:[Int],translations:[String]){
+        waiting.formUnion(visible)
+        waiting=waiting.filter{translations.indices.contains($0) && translations[$0].isEmpty}
+    }
+    func next(in candidates:Set<Int>,near:ClosedRange<Int>,local:Bool)->Int? {
+        if let visible=candidates.filter({near.contains($0)}).min() {return visible}
+        return local ? candidates.min():waiting.intersection(candidates).min()
+    }
+}
+
 // The selected model can progress while a previous model finishes an already
 // submitted batch. Switching back must not submit that same batch twice.
 struct RequestLanes {
@@ -30,6 +44,7 @@ actor TranslationCache {
     private var index=[URL:Entry]()
     private var total=0
     private var loaded=false
+    private var pendingCount=0
     private let fm=FileManager.default
     init(root:URL,limit:Int=20*1024*1024){
         self.root=root.standardizedFileURL
@@ -40,7 +55,7 @@ actor TranslationCache {
               info.isRegularFile==true,let date=info.contentModificationDate,
               now.timeIntervalSince(date)<lifetime,
               let data=try? Data(contentsOf:url),let row=try? JSONDecoder().decode(Terra.Row.self,from:data),
-              row.id==id,!row.zh.isEmpty else{return nil}
+              row.id==id,!row.zh.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return nil}
         return row.zh
     }
     private func record(_ url:URL) throws {
@@ -53,7 +68,7 @@ actor TranslationCache {
         func digest(_ name:String)->Bool {
             name.utf8.count==64 && name.allSatisfy(\.isHexDigit)
         }
-        index.removeAll(keepingCapacity:true);total=0;loaded=true
+        index.removeAll(keepingCapacity:true);total=0;pendingCount=0;loaded=true
         let dirs=(try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:[.isDirectoryKey,.isSymbolicLinkKey])) ?? []
         for dir in dirs where digest(dir.lastPathComponent) {
             guard let info=try? dir.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey]),
@@ -65,11 +80,26 @@ actor TranslationCache {
                 guard file.pathExtension=="json",digest(file.deletingPathExtension().lastPathComponent) else{continue}
                 if pending {
                     if let date=try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
-                       now.timeIntervalSince(date)>=Self.lifetime {try? fm.removeItem(at:url)}
+                        now.timeIntervalSince(date)>=Self.lifetime {try? fm.removeItem(at:url)}
+                    else {pendingCount+=1}
                 } else {try? record(url)}
             }
         }
         trim(now:now)
+    }
+    struct Summary:Sendable {
+        let bytes:Int,limit:Int,blocks:Int,pending:Int
+    }
+    func summary()->Summary {
+        sweep()
+        return Summary(bytes:total,limit:limit,blocks:index.count,pending:pendingCount)
+    }
+    func removeTranslations()throws {
+        sweep()
+        defer{sweep()}
+        // Only remove indexed translation files. Never touch credentials,
+        // pending markers, or files the user placed alongside the cache.
+        for url in index.keys {try fm.removeItem(at:url)}
     }
     private func trim(now:Date){
         guard total>limit || index.values.contains(where:{now.timeIntervalSince($0.written)>=Self.lifetime}) else{return}

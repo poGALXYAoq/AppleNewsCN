@@ -16,6 +16,13 @@ class Fixture(BaseHTTPRequestHandler):
     def do_POST(self):
         assert self.headers["Authorization"] == "Bearer fixture"
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if request["model"] == "disconnected":
+            self.send_response(200)
+            self.send_header("Content-Length", "1024")
+            self.end_headers()
+            self.wfile.write(b'{"choices":')
+            self.close_connection = True
+            return
         if request["model"] in ("limited", "unavailable", "large"):
             self.send_response({"limited": 429, "unavailable": 503, "large": 413}[request["model"]])
             self.send_header("Retry-After", "7")

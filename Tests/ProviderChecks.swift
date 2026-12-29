@@ -101,6 +101,18 @@ import Cocoa
             _=try await departed.translate([0],remote:true){throw VisitEnded()}
         } catch is VisitEnded {}
         precondition(departed.unresolved([0]).isEmpty)
+        var dropped=provider
+        dropped.model="disconnected"
+        let interrupted=NewsEngine(article,service:dropped.namespace)
+        do {
+            _=try await interrupted.translate([0,1],remote:true){
+                try await dropped.remote(body,ids:[0,1],lines:lines,secret:"fixture")
+            }
+            fatalError("truncated response accepted")
+        } catch {
+            precondition(!(error is ServiceFailure) && !(error is RejectedRequest))
+            precondition(interrupted.cached(0)==nil && interrupted.unresolved([0,1])==[0,1])
+        }
         for name in ["limited","large","unavailable"] {
             var p=provider;p.model=name
             let service=NewsEngine(article,service:p.namespace)
@@ -134,6 +146,17 @@ import Cocoa
         let small=TranslationCache(root:backend.directory.deletingLastPathComponent(),limit:budget)
         await small.sweep(now:now)
         precondition(backend.cached(1)==nil && reopened.cached(0)==nil && reopened.cached(1)=="车站")
+        try Data("{broken".utf8).write(to:newest,options:.atomic)
+        precondition(reopened.cached(1)==nil)
+        _=try await reopened.translate([1],remote:true){[Terra.Row(id:1,zh:"修复后的译文")]}
+        precondition(reopened.cached(1)=="修复后的译文")
+        let unrelated=reopened.directory.appendingPathComponent("notes.json")
+        try Data("retain".utf8).write(to:unrelated)
+        try await TranslationCache.shared.removeTranslations()
+        let summary=await TranslationCache.shared.summary()
+        precondition(summary.blocks==0 && summary.bytes==0 && summary.pending>=2)
+        precondition(fm.fileExists(atPath:unrelated.path) && interrupted.unresolved([0,1])==[0,1])
+        print("PASS interrupted transport, corrupted cache recovery and scoped cleanup")
         print("PASS visit cancellation, reopen only missing IDs, 72h expiry and global eviction")
         print("PASS provider routes, credentials, ID validation, cache isolation and retry policy")
     }

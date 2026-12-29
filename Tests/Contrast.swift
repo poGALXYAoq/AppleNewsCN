@@ -73,5 +73,19 @@ import Cocoa
             }
         }
         print("PASS 60 header layouts, control separation and source crop")
+        let sheet=Sheet(a)
+        sheet.zh=cn;sheet.reflowText=true;sheet.columnWidth=540
+        sheet.pictures[0]=NSImage(size:CGSize(width:880,height:120))
+        sheet.pictures[-1]=NSImage(size:CGSize(width:880,height:320))
+        for width:CGFloat in [380,920] {
+            sheet.compose(width)
+            precondition(sheet.paints.count==source.count*2)
+            for (box,_) in sheet.paints {
+                precondition(box.width==min(width-44,540) && sheet.bounds.contains(box))
+            }
+        }
+        sheet.chinese=true;sheet.compose(380)
+        precondition(sheet.paints.count==cn.count)
+        print("PASS bilingual and Chinese reflow, image exclusion and shared column width")
     }
 }

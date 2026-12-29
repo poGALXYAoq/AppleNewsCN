@@ -8,6 +8,22 @@ import Translation
     @Published var configured=false
     @Published var active=false
     @Published var message=""
+    @Published var reflowText=UserDefaults.standard.object(forKey:"reflowText") as? Bool ?? (UserDefaults.standard.data(forKey:"provider")==nil) {
+        didSet {UserDefaults.standard.set(reflowText,forKey:"reflowText");apply()}
+    }
+    @Published var columnWidth=min(800,max(460,UserDefaults.standard.object(forKey:"columnWidth") as? Int ?? 640)) {
+        didSet {UserDefaults.standard.set(columnWidth,forKey:"columnWidth");apply()}
+    }
+    @Published var englishSize=min(26,max(14,UserDefaults.standard.object(forKey:"englishSize") as? Int ?? 18)) {
+        didSet {UserDefaults.standard.set(englishSize,forKey:"englishSize");apply()}
+    }
+    @Published var serif=UserDefaults.standard.object(forKey:"serif") as? Bool ?? true {
+        didSet {UserDefaults.standard.set(serif,forKey:"serif");apply()}
+    }
+    @Published var section=0
+    @Published var lastIssue=""
+    var refresh:()->Void={}
+    var authorize:()->Void={}
     @Published var chinese=UserDefaults.standard.bool(forKey:"chinese") {
         didSet {UserDefaults.standard.set(chinese,forKey:"chinese");apply()}
     }
@@ -32,6 +48,7 @@ import Translation
 
 struct Home:View {
     @ObservedObject var model:Welcome
+    @AppStorage("guideSeen") private var guideSeen=false
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
@@ -45,10 +62,22 @@ struct Home:View {
                     if model.active {model.pause()} else {model.start()}
                 }.buttonStyle(.borderedProminent).disabled(!model.configured)
             }
+            if !guideSeen {
+                VStack(alignment:.leading,spacing:6){
+                    Text("第一次阅读").font(.headline)
+                    Text("① 允许辅助功能　② 在 News 打开英文文章\n③ 点「开始翻译」。Esc 暂停，重排无需录屏。")
+                        .font(.caption).fixedSize(horizontal:false,vertical:true)
+                    Button("知道了"){guideSeen=true}.buttonStyle(.link)
+                }
+            }
             VStack(spacing:12){
                 Picker("阅读模式",selection:$model.chinese){
                     Text("中英双语").tag(false)
                     Text("纯中文").tag(true)
+                }.labelsHidden().pickerStyle(.segmented)
+                Picker("排版",selection:$model.reflowText){
+                    Text("重排阅读").tag(true)
+                    Text("原刊版式").tag(false)
                 }.labelsHidden().pickerStyle(.segmented)
                 HStack {
                     Label("中文正文字号",systemImage:"textformat.size")
@@ -64,11 +93,11 @@ struct Home:View {
                     Text("请在辅助功能中开启 AppleNewsCN。若列表为空，点「＋」选择下方应用。")
                     Button("在 Finder 中定位应用"){NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])}
                 }
-                if !model.capture {
+                if !model.capture && !model.reflowText {
                     Button("允许录屏以保留原刊版式（可选）…"){model.settings(true)}
                 }
                 if !model.message.isEmpty {Text(model.message)}
-                Button(action:model.configure){
+                Button(action:{model.section=0;model.configure()}){
                     HStack {
                         Label("翻译服务",systemImage:"character.bubble")
                         Spacer()
@@ -82,6 +111,7 @@ struct Home:View {
             Divider()
             HStack {
                 Button("打开 News",systemImage:"newspaper"){model.showNews()}.buttonStyle(.glass)
+                Button("设置",systemImage:"gearshape"){model.section=1;model.configure()}.keyboardShortcut(",")
                 Spacer()
                 Button("退出应用"){NSApp.terminate(nil)}.buttonStyle(.plain).keyboardShortcut("q")
             }

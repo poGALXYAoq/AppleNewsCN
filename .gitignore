@@ -6,3 +6,9 @@ Previews/
 /*.png
 .DS_Store
 *.pending
+*.p12
+*.mobileprovision
+*.dmg
+*.app/
+*.xcarchive/
+*.zip

@@ -19,8 +19,10 @@ zsh Tests/check.zsh
 
 ## 文件索引
 
-- `main.swift`：应用生命周期、窗口跟随、阅读调度。
-- `Mac/Home.swift`、`Mac/Providers.swift`：设置界面、系统翻译、兼容 API 和钥匙串。
+- `main.swift`：应用入口、数据目录和进程锁。`Mac/Coordinator.swift` 负责生命周期、窗口跟随和阅读调度。
+- `Mac/Home.swift`、`Mac/Settings.swift`：菜单栏、服务配置和设置中心。
+- `Mac/Providers.swift`、`Mac/Usage.swift`：系统翻译、兼容 API、钥匙串及本机计数。
+- `Mac/sources.zsh`：安装、开发和测试共享的源码文件列表。
 - `AX.swift`、`Article.swift`、`Reader.swift`：文章识别、画面采集和渲染。
 - `Engine.swift`：分批、上下文、缓存与防重复请求。`Terra.swift` 保留公共解码和旧实验工具。
 

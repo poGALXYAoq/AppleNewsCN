@@ -8,7 +8,9 @@ swiftc AX.swift Terra.swift Engine.swift Article.swift Tests/ReaderChecks.swift 
 swiftc AX.swift Article.swift Reader.swift Tests/Contrast.swift -o .build/contrast
 .build/contrast
 python3 Tests/save_check.py
-swiftc -target "$(uname -m)-apple-macosx26.0" AX.swift Terra.swift Engine.swift Article.swift Mac/Providers.swift Tests/ProviderChecks.swift -o .build/providers
+swiftc -target "$(uname -m)-apple-macosx26.0" AX.swift Terra.swift Engine.swift Article.swift Mac/Usage.swift Mac/Providers.swift Tests/ProviderChecks.swift -o .build/providers
 python3 Tests/providers.py
-swiftc -target "$(uname -m)-apple-macosx26.0" -swift-version 5 -D BUNDLE_APP -typecheck \
-  AX.swift Terra.swift Engine.swift Article.swift Reader.swift Mac/Providers.swift Mac/Home.swift main.swift
+source Mac/sources.zsh
+swiftc -target "$(uname -m)-apple-macosx26.0" -swift-version 5 -D BUNDLE_APP "${readerSources[@]}" Tests/SessionChecks.swift -o .build/sessionChecks
+.build/sessionChecks
+swiftc -target "$(uname -m)-apple-macosx26.0" -swift-version 5 -D BUNDLE_APP -typecheck "${readerSources[@]}" main.swift

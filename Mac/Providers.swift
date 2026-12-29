@@ -166,7 +166,7 @@ struct Provider:Codable,Equatable {
             return Terra.Row(id:i,zh:r.targetText.trimmingCharacters(in:.whitespacesAndNewlines))
         }
     }
-    func remote(_ data:Data,ids:[Int],lines:[String],secret:String) async throws -> [Terra.Row] {
+    func remote(_ data:Data,ids:[Int],lines:[String],secret:String,recordUsage:Bool=false) async throws -> [Terra.Row] {
         var request=URLRequest(url:try endpoint())
         guard var payload=try JSONSerialization.jsonObject(with:data) as? [String:Any],
               var input=payload["input"] as? String else{throw TerraError.invalid}
@@ -219,10 +219,12 @@ struct Provider:Codable,Equatable {
         }
         if (500...599).contains(code) {throw ServiceFailure(status:code)}
         if code==413 {throw RejectedRequest(reason:"请求过大（413）",reduceBatch:true)}
-        if [400,401,403,404,405,422].contains(code) {
-            throw RejectedRequest(reason:"服务拒绝请求（\(code)），请检查地址、模型、密钥或额度。")
-        }
+        if code==401 {throw RejectedRequest(reason:"认证失败（401），请更新此地址的 API 密钥。")}
+        if code==403 {throw RejectedRequest(reason:"访问被拒绝（403），请确认模型权限。")}
+        if code==404 || code==405 {throw RejectedRequest(reason:"接口或模型不存在（\(code)），请核对基础地址和协议。")}
+        if code==400 || code==422 {throw RejectedRequest(reason:"参数不兼容（\(code)），请检查模型、温度和输出格式。")}
         guard code==200 else{throw TerraError.service}
+        if recordUsage {await UsageLedger.shared.tokens(output)}
         if service == .responses {return try Terra.decode(output,ids,allowOriginal:lines)}
         struct Chat:Decodable {
             struct Choice:Decodable {
