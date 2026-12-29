@@ -8,13 +8,57 @@ enum Service:String,Codable,CaseIterable {
     case responses="Responses"
 }
 
+enum Vendor:String,CaseIterable,Codable {
+    case apple="Apple 翻译",openAI="OpenAI",deepSeek="DeepSeek",router="OpenRouter",ollama="Ollama",custom="自定义兼容服务"
+    var preset:Provider {
+        switch self {
+        case .apple:return Provider()
+        case .openAI:return Provider(service:.responses,model:Terra.name,vendor:self)
+        case .deepSeek:return Provider(service:.chat,base:"https://api.deepseek.com",model:"deepseek-chat",vendor:self)
+        case .router:return Provider(service:.chat,base:"https://openrouter.ai/api/v1",model:"",vendor:self)
+        case .ollama:return Provider(service:.chat,base:"http://127.0.0.1:11434/v1",model:"",vendor:self)
+        case .custom:return Provider(service:.chat,base:"",model:"",vendor:self)
+        }
+    }
+    func saved()->Provider {
+        guard let data=UserDefaults.standard.data(forKey:"profile."+rawValue),
+              let p=try? JSONDecoder().decode(Provider.self,from:data),p.kind==self else{return preset}
+        return p
+    }
+}
+
+struct Tuning:Codable,Equatable {
+    var context=true
+    var prompt=""
+    var glossary=""
+    var multi=""
+    var batch=8
+    var rpm=60
+    var timeout=100
+    var temperature:Double?
+}
+
 struct Provider:Codable,Equatable {
     var service:Service = .apple
     var base="https://api.openai.com/v1"
-    var model="gpt-4.1-mini"
+    var model=Terra.name
+    var vendor:Vendor?
+    var tuning:Tuning?
+    var options:Tuning {
+        get {tuning ?? Tuning()}
+        set {tuning=newValue}
+    }
+    var kind:Vendor {local ? .apple:vendor ?? (base=="https://api.openai.com/v1" ? .openAI:.custom)}
     var local:Bool {service == .apple}
     var label:String {local ? "Apple 翻译":model}
-    var namespace:String {local ? "apple-en-zh-Hans-v1":"\(service.rawValue)|\(base)|\(model)"}
+    var namespace:String {
+        if local {return "apple-en-zh-Hans-v1"}
+        let prefix="\(service.rawValue)|\(base)|\(model)"
+        let o=options
+        if o.context && o.prompt.isEmpty && o.multi.isEmpty && o.glossary.isEmpty && o.temperature==nil {return prefix}
+        let fields=[o.context.description,o.prompt,o.multi,o.glossary,String(describing:o.temperature)]
+        return prefix+"|"+fingerprint((try? JSONEncoder().encode(fields).base64EncodedString()) ?? "")
+    }
     static let source=Locale.Language(identifier:"en")
     static let target=Locale.Language(identifier:"zh-Hans")
 
@@ -22,6 +66,16 @@ struct Provider:Codable,Equatable {
         guard let data=UserDefaults.standard.data(forKey:"provider"),
               let value=try? JSONDecoder().decode(Self.self,from:data) else{return Self()}
         return value
+    }
+    func persist()throws {
+        let defaults=UserDefaults.standard
+        let old=Self.load()
+        if !old.local && old.kind != kind {
+            defaults.set(try JSONEncoder().encode(old),forKey:"profile."+old.kind.rawValue)
+        }
+        let data=try JSONEncoder().encode(self)
+        defaults.set(data,forKey:"profile."+kind.rawValue)
+        defaults.set(data,forKey:"provider")
     }
     func endpoint() throws -> URL {
         guard !local,!model.isEmpty,model.count<=160,
@@ -35,6 +89,31 @@ struct Provider:Codable,Equatable {
         [kSecClass as String:kSecClassGenericPassword,
          kSecAttrService as String:"local.applenewscn.reader.api",
          kSecAttrAccount as String:fingerprint(base)]
+    }
+    var hasKey:Bool {
+        guard !local,!base.isEmpty else{return false}
+        var query=keyQuery
+        query[kSecReturnAttributes as String]=true
+        return SecItemCopyMatching(query as CFDictionary,nil)==errSecSuccess
+    }
+    func models(secret:String) async throws -> [String] {
+        var check=self
+        check.model="list"
+        _=try check.endpoint()
+        guard let url=URL(string:base)?.appendingPathComponent("models") else{throw TerraError.invalid}
+        var req=URLRequest(url:url,timeoutInterval:20)
+        let token=try check.credential(secret)
+        if !token.isEmpty {req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")}
+        let session=URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
+        defer{session.finishTasksAndInvalidate()}
+        let (data,res)=try await session.data(for:req)
+        let code=(res as? HTTPURLResponse)?.statusCode ?? 0
+        guard code==200 else{throw RejectedRequest(reason:"无法获取模型（\(code)），可直接填写模型 ID。")}
+        struct Listing:Decodable {
+            struct Model:Decodable {let id:String}
+            let data:[Model]
+        }
+        return try JSONDecoder().decode(Listing.self,from:data).data.map(\.id).sorted()
     }
     func key() throws -> String {
         var query=keyQuery
@@ -85,19 +164,33 @@ struct Provider:Codable,Equatable {
     func remote(_ data:Data,ids:[Int],lines:[String],secret:String) async throws -> [Terra.Row] {
         var request=URLRequest(url:try endpoint())
         guard var payload=try JSONSerialization.jsonObject(with:data) as? [String:Any],
-              let input=payload["input"] as? String else{throw TerraError.invalid}
+              var input=payload["input"] as? String else{throw TerraError.invalid}
+        let o=options
+        if !o.context {
+            guard let object=try JSONSerialization.jsonObject(with:Data(input.utf8)) as? [String:Any],
+                  let blocks=object["blocks"] else{throw TerraError.invalid}
+            input=String(decoding:try JSONSerialization.data(withJSONObject:["blocks":blocks]),as:UTF8.self)
+        }
+        let style=ids.count>1 && !o.multi.isEmpty ? o.multi:o.prompt
+        var instructions=NewsEngine.rules
+        if !style.isEmpty {instructions+="\n翻译偏好："+style.replacingOccurrences(of:"{{from}}",with:"英语").replacingOccurrences(of:"{{to}}",with:"简体中文")}
+        if !o.glossary.isEmpty {instructions+="\n术语表（原文 → 译文）：\n"+o.glossary}
+        payload["instructions"]=instructions
+        payload["input"]=input
         payload["model"]=model
         if service == .chat {
-            let rules=NewsEngine.rules + "\n只返回 JSON 对象 {\"translations\":[{\"id\":0,\"zh\":\"译文\"}]}，id 必须使用输入中的编号，译文内不用换行。"
+            let rules=instructions + "\n只返回 JSON 对象 {\"translations\":[{\"id\":0,\"zh\":\"译文\"}]}，id 必须使用输入中的编号，译文内不用换行。"
             payload=["model":model,"messages":[["role":"system","content":rules],["role":"user","content":input]]]
         }
+        if let t=o.temperature {payload["temperature"]=t}
         request.httpMethod="POST"
         request.httpBody=try JSONSerialization.data(withJSONObject:payload)
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
         if !secret.isEmpty {request.setValue("Bearer "+secret,forHTTPHeaderField:"Authorization")}
         let config=URLSessionConfiguration.ephemeral
         config.urlCache=nil;config.httpCookieStorage=nil;config.urlCredentialStorage=nil
-        config.timeoutIntervalForResource=100
+        config.timeoutIntervalForResource=TimeInterval(o.timeout)
+        config.timeoutIntervalForRequest=TimeInterval(o.timeout)
         let session=URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
         defer{session.finishTasksAndInvalidate()}
         let (output,response)=try await session.data(for:request)

@@ -38,6 +38,8 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     var topVisited=false
     var lastScroll:CGFloat=0
     var batchCount=0
+    var lastRequest=Date.distantPast
+    var waitingForAccess=false
     var running=false
     override init(){
         super.init()
@@ -69,19 +71,35 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
                 ? Provider(service:.responses,model:Terra.name):Provider()
             begin()
         }
-        else if !home.trusted || !home.configured {showHome()}
+        else {
+            if let i=CommandLine.arguments.firstIndex(of:"--import-terra"),CommandLine.arguments.indices.contains(i+1){
+                do {
+                    let legacy=Vendor.openAI.preset
+                    if !legacy.hasKey {try legacy.storeKey(Terra.key(path:CommandLine.arguments[i+1]))}
+                    try legacy.persist()
+                    home.provider=legacy
+                    home.message="已恢复 OpenAI · \(legacy.model)"
+                } catch {home.message="导入失败，请检查旧版配置或钥匙串。"}
+            }
+            if !home.trusted || !home.configured || !home.message.isEmpty {
+                DispatchQueue.main.async {self.showHome()}
+            }
+        }
     }
     func configure(){
-        pause()
+        startID+=1
+        waitingForAccess=false
         control.performClose(nil)
         NSApp.activate()
         if let w=settingsWindow,w.isVisible {w.makeKeyAndOrderFront(nil);return}
         let view=ServiceSettings(draft:home.provider){[weak self] provider in
             guard let self else{return}
+            let resume=self.running
+            self.pause()
             self.clear()
             self.home.provider=provider
             self.settingsWindow?.close()
-            self.showHome()
+            if resume {self.begin()} else {self.showHome()}
         }
         let w=NSWindow(contentViewController:NSHostingController(rootView:view))
         w.title="AppleNewsCN";w.styleMask=[.titled,.closable]
@@ -115,19 +133,33 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     @objc func showHome(){
         refresh()
         guard let button=menu.button,!control.isShown else{return}
+        NSApp.activate()
         control.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{
         showHome();return true
     }
     func pause(){
-        startID+=1;credential="";running=false;panel.orderOut(nil);home.message=""
+        startID+=1;waitingForAccess=false;credential="";running=false;panel.orderOut(nil);home.message=""
         refresh()
     }
     func begin(){
         refresh()
-        guard home.trusted && home.configured else{showHome();return}
-        if settingsWindow?.isVisible==true {settingsWindow?.makeKeyAndOrderFront(nil);return}
+        guard home.configured else{showHome();return}
+        guard home.trusted else{
+            waitingForAccess=true
+            home.message="授权后将自动返回 News。"
+            control.performClose(nil)
+            let options=[kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true]
+            _=AXIsProcessTrustedWithOptions(options as CFDictionary)
+            home.settings(false)
+            return
+        }
+        waitingForAccess=false
+        if settingsWindow?.isVisible==true {
+            home.message="请先保存或关闭翻译服务设置。"
+            settingsWindow?.makeKeyAndOrderFront(nil);return
+        }
         startID+=1
         let token=startID
         Task { @MainActor in
@@ -233,7 +265,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             do {
                 guard version==self.revision,self.current(a.id) != nil else{return}
                 let provider=self.home.provider,secret=self.credential
-                if !provider.local {self.batchCount+=1}
+                if !provider.local {self.batchCount+=1;self.lastRequest=Date()}
                 logState("REQUEST",a.id.prefix(7),ids)
                 let rows=try await backend.translate(ids,remote:!provider.local){
                     if provider.local {return try await provider.translateLocal(ids,lines:backend.lines)}
@@ -251,7 +283,10 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         }
     }
     func tick(){
-        if control.isShown && -lastCheck.timeIntervalSinceNow>1.4 {refresh()}
+        if (control.isShown || waitingForAccess) && -lastCheck.timeIntervalSinceNow>1.4 {
+            refresh()
+            if waitingForAccess && home.trusted {begin();return}
+        }
         guard running,let news=news else{return}
         if news.isTerminated {clear();pause();return}
         guard running,news.isActive else{if panel.isVisible {panel.orderOut(nil)};return}
@@ -301,8 +336,10 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         #endif
         let limited = !home.provider.local && batchCount>=60
         let next=eligible.filter{lo...hi ~= $0}.min() ?? (home.provider.local ? eligible.min():nil)
-        if !layoutStamp.isEmpty && !fetching && lastError.isEmpty && !limited,let i=next {
-            let ids=NewsEngine.plan(start:i,lines:page.source,eligible:eligible,kinds:page.kinds)
+        let options=home.provider.options
+        let throttle = !home.provider.local && -lastRequest.timeIntervalSinceNow < 60.0/Double(max(1,options.rpm))
+        if !layoutStamp.isEmpty && !fetching && lastError.isEmpty && !limited && !throttle,let i=next {
+            let ids=Array(NewsEngine.plan(start:i,lines:page.source,eligible:eligible,kinds:page.kinds).prefix(home.provider.local ? 8:max(1,options.batch)))
             if ids.isEmpty {lastError="当前段落超过 3,200 字符，已暂停"}
             else {request(ids,a,r,backend)}
         }

@@ -35,8 +35,8 @@ struct Terra {
     }
 
     #endif
-    static func key() throws -> String {
-        let fd=open(".env.local",O_RDONLY|O_NOFOLLOW|O_NONBLOCK)
+    static func key(path:String=".env.local") throws -> String {
+        let fd=open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK)
         guard fd>=0 else{throw TerraError.secret}
         defer{close(fd)}
         var s=stat()

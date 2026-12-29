@@ -15,6 +15,19 @@ import Cocoa
         }
         let backend=NewsEngine(article,service:provider.namespace)
         let body=try backend.body([0,1],kinds:[0:"标题",1:"正文"],previous:"")
+        let legacy=try JSONDecoder().decode(Provider.self,from:Data(#"{"service":"Responses","base":"https://api.openai.com/v1","model":"saved-model"}"#.utf8))
+        precondition(legacy.kind == .openAI && legacy.model=="saved-model" && legacy.options.context)
+        let models=try await provider.models(secret:"fixture")
+        precondition(models==["alpha","beta"])
+        var tuned=provider
+        tuned.model="tuned"
+        let baseline=tuned.namespace
+        tuned.options=Tuning(context:false,prompt:"single",glossary:"station → 车站",multi:"multi {{to}}",temperature:0.2)
+        precondition(tuned.namespace != baseline)
+        for service in [Service.chat,.responses] {
+            tuned.service=service
+            _=try await tuned.remote(body,ids:[0,1],lines:lines,secret:"fixture")
+        }
         for service in [Service.chat,.responses] {
             var p=provider;p.service=service
             let rows=try await p.remote(body,ids:[0,1],lines:lines,secret:"fixture")

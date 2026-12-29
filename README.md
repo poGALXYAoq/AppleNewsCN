@@ -18,7 +18,13 @@ macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧�
 
 ## 选择翻译服务
 
-点击「译 → 翻译服务」。打开设置会暂停阅读，保存后自行重新开启。支持以下接口：
+点击「译 → 翻译服务」。打开设置不会清除翻译开关状态；阅读期间保存后会按新配置继续。选择 Apple 翻译、OpenAI、DeepSeek、OpenRouter、Ollama 或自定义兼容服务。每项分别保留最近一次保存的模型和设置。
+
+- **连接与模型**：选择协议，填写密钥。可用「获取模型」读取 `/models` 并搜索，接口不支持列举时直接输入模型 ID。列表不保证每个模型都能翻译，请用「测试翻译」确认。
+- **提示词与术语**：单段、多段翻译偏好可分别设置，支持 `{{from}}`、`{{to}}`。术语表每行一组 `原文 → 译文`。编号和响应结构由程序管理。
+- **请求设置**：控制邻文、单批段数、每分钟阅读请求上限、超时和可选温度。关闭邻文仍会发送选中的正文、翻译偏好和术语。修改译文相关参数可能触发重新翻译。
+
+交互设计参考沉浸式翻译的 [OpenAI 设置](https://immersivetranslate.com/zh-Hans/docs/services/openai/) 和 [AI Prompt 指南](https://immersivetranslate.com/zh-Hans/docs/prompts/)。
 
 | 选项 | 基础地址示例 | 要求 |
 |---|---|---|
@@ -38,7 +44,7 @@ macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧�
 
 安装版数据在 `~/Library/Application Support/AppleNewsCN/`。中文译文缓存在该目录的 `.local/news/`，按服务、地址、模型和文章隔离。网络结果不确定时保留 `.pending` 防止自动重扣；核对账单后才应手动处理对应锁。更换服务、清除缓存、从旧版本升级都可能引发重译。
 
-从 1.1 升级：新版不再读取源码目录的 `.env.local`、旧缓存或 `workspace` 路径。要继续使用旧服务，请选择 Responses，手动填写原模型 ID 和密钥。旧文件仍留在原处，请勿提交或分享。
+从 1.1 升级：日常启动不依赖源码目录。要导入旧版 OpenAI Terra 配置，可退出应用后在原项目目录执行 `open ~/Applications/AppleNewsCN.app --args --import-terra "$PWD/.env.local"`。只在钥匙串没有该地址的密钥时导入，保留旧文件。请勿提交或分享密钥。
 
 ## 构建和检查
 
@@ -49,7 +55,9 @@ macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧�
 
 安装位置为 `~/Applications/AppleNewsCN.app`。安装后可独立运行，无需保留源码。应用包只含可执行文件、图标、Info.plist 和本地签名。
 
-需本机 Swift 开发工具及 macOS 26 或更高版本。运行 `./Mac/build.command` 在 .build 中构建独立应用包。先退出旧应用，再执行 `./Mac/build.command --install` 安装到用户目录。安装器拒绝覆盖其他标识符的同名应用。构建使用本机临时签名，未公证，不用于分发。重新编译后系统可能要求重新授权；如果系统显示已开启但控制台未识别，请在系统设置中只移除 AppleNewsCN 的旧记录，再用「＋」选择当前用户应用程序中的新版本。
+需本机 Swift 开发工具及 macOS 26 或更高版本。运行 `./Mac/build.command` 在 .build 中构建独立应用包。先退出旧应用，再执行 `./Mac/build.command --install` 安装到用户目录。安装器拒绝覆盖其他标识符的同名应用。默认临时签名，未公证；开发机有证书时可使用 `CODE_SIGN_IDENTITY='Apple Development' ./Mac/build.command --install` 保持签名身份一致。
+
+菜单栏显示「等待辅助功能授权」时点「去授权」，开启 AppleNewsCN 后自动继续。若列表没有应用，点「＋」，按 ⇧⌘G 输入 `~/Applications/AppleNewsCN.app`，确认添加并打开开关。重签后若系统显示开启但应用未识别，仅移除 AppleNewsCN 旧记录并重新添加当前版本，再按系统提示重启应用。冷启动仍需点「开始翻译」。
 
 ## 反馈问题
 

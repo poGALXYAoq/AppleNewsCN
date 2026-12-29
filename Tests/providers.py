@@ -6,6 +6,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
 class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        assert self.path == "/v1/models"
+        assert self.headers["Authorization"] == "Bearer fixture"
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"data":[{"id":"beta"},{"id":"alpha"}]}')
+
     def do_POST(self):
         assert self.headers["Authorization"] == "Bearer fixture"
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -25,6 +32,10 @@ class Fixture(BaseHTTPRequestHandler):
             part = {"type": "output_text", "text": text}
             reply = {"status": "completed", "output": [{"type": "message", "content": [part]}]}
         assert json.loads(source)["blocks"][1]["source"] == "A station"
+        if request["model"] == "tuned":
+            rules = request["instructions"] if "instructions" in request else request["messages"][0]["content"]
+            assert "multi 简体中文" in rules and "station → 车站" in rules
+            assert "context" not in json.loads(source) and request["temperature"] == 0.2
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(reply).encode())
