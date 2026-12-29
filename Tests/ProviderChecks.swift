@@ -1,0 +1,49 @@
+import Cocoa
+
+@main struct ProviderChecks {
+    static func main() async throws {
+        let fm=FileManager.default
+        let root=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at:root,withIntermediateDirectories:true)
+        defer{try? fm.removeItem(at:root)}
+        precondition(fm.changeCurrentDirectoryPath(root.path))
+        let lines=["A city","A station"]
+        let article=Article(id:"fixture",title:"Test",raw:"",lines:lines,area:AXUIElementCreateSystemWide(),window:.zero,region:.zero,logo:.zero)
+        let provider=Provider(service:.chat,base:CommandLine.arguments[1],model:"fixture")
+        for url in ["http://example.org","https://key@example.org","https://example.org?token=secret","http://localhost.invalid"] {
+            precondition((try? Provider(service:.chat,base:url).endpoint())==nil)
+        }
+        let backend=NewsEngine(article,service:provider.namespace)
+        let body=try backend.body([0,1],kinds:[0:"标题",1:"正文"],previous:"")
+        for service in [Service.chat,.responses] {
+            var p=provider;p.service=service
+            let rows=try await p.remote(body,ids:[0,1],lines:lines,secret:"fixture")
+            precondition(rows.map(\.zh)==["城市","车站"])
+        }
+        do {
+            _=try await backend.translate([0,1],remote:true){
+                var p=provider;p.model="rejected"
+                return try await p.remote(body,ids:[0,1],lines:lines,secret:"fixture")
+            }
+            fatalError("accepted a rejected request")
+        } catch is RejectedRequest {}
+        _=try await backend.translate([0,1],remote:true){
+            try await provider.remote(body,ids:[0,1],lines:lines,secret:"fixture")
+        }
+        precondition(backend.cached(1)=="车站")
+        precondition(NewsEngine(article,service:Provider().namespace).cached(1)==nil)
+        var bad=provider;bad.model="reordered"
+        let other=NewsEngine(article,service:bad.namespace)
+        do {
+            _=try await other.translate([0,1],remote:true){
+                try await bad.remote(body,ids:[0,1],lines:lines,secret:"fixture")
+            }
+            fatalError("accepted reordered IDs")
+        } catch TerraError.invalid {}
+        do {
+            _=try await other.translate([0,1],remote:true){fatalError("duplicate request")}
+            fatalError("missing pending lock")
+        } catch TerraError.pending {}
+        print("PASS provider routes, credentials, ID validation, cache isolation and retry policy")
+    }
+}

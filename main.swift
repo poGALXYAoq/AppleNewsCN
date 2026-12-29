@@ -1,6 +1,8 @@
 import Cocoa
 import ApplicationServices
 import Darwin
+import SwiftUI
+import Translation
 
 final class Panel:NSPanel {
     override var canBecomeKey:Bool {true}
@@ -23,8 +25,10 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     var identity="",candidate="",lastError="",layoutStamp=""
     var stable=0
     var revision=0
-    var fetching=false,scanning=false,modelOK=false
-    var send:Terra.Send?
+    var fetching=false,scanning=false
+    var credential=""
+    var settingsWindow:NSWindow?
+    var startID=0
     var lastMove=Date.distantPast
     var lastBox=CGRect.zero
     var endReached=false
@@ -49,7 +53,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         home.start={ [weak self] in self?.begin() }
         home.pause={ [weak self] in self?.pause() }
         home.showNews={ [weak self] in self?.launchNews(start:false) }
-        home.check={ [weak self] in self?.refresh() }
+        home.configure={ [weak self] in self?.configure() }
         refresh()
         timers.append(NSEvent.addLocalMonitorForEvents(matching:.keyDown){e in
             if e.keyCode==53 && !self.control.isShown && self.panel.isVisible {self.pause();return nil}
@@ -60,8 +64,29 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         } as Any)
         timers.append(Timer.scheduledTimer(withTimeInterval:0.23,repeats:true){[weak self] _ in MainActor.assumeIsolated{self?.tick()}})
         timers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.tick()}})
-        if !packaged {begin()}
+        if !packaged {
+            home.provider=CommandLine.arguments.contains("--terra-sample")
+                ? Provider(service:.responses,model:Terra.name):Provider()
+            begin()
+        }
         else if !home.trusted || !home.configured {showHome()}
+    }
+    func configure(){
+        pause()
+        control.performClose(nil)
+        NSApp.activate()
+        if let w=settingsWindow,w.isVisible {w.makeKeyAndOrderFront(nil);return}
+        let view=ServiceSettings(draft:home.provider){[weak self] provider in
+            guard let self else{return}
+            self.clear()
+            self.home.provider=provider
+            self.settingsWindow?.close()
+            self.showHome()
+        }
+        let w=NSWindow(contentViewController:NSHostingController(rootView:view))
+        w.title="AppleNewsCN";w.styleMask=[.titled,.closable]
+        w.isReleasedWhenClosed=false
+        w.center();settingsWindow=w;w.makeKeyAndOrderFront(nil)
     }
     func applyPreferences(){
         guard let r=reader else{return}
@@ -71,12 +96,12 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         r.page.spacious=home.spacious
         r.reflow()
     }
-    func refresh(checkKey:Bool=true){
+    func refresh(){
         lastCheck=Date()
         home.trusted=AXIsProcessTrusted()
         home.capture=CGPreflightScreenCaptureAccess()
-        if checkKey {home.configured=readyWorkspace && (try? Terra.key()) != nil}
-        if !readyWorkspace {home.message="找不到项目目录。请在原项目位置重新安装应用以恢复本地配置。"}
+        home.configured=readyWorkspace
+        if !readyWorkspace {home.message="无法访问应用数据目录，请检查文件权限。"}
         else if running && !home.trusted {pause()}
         home.active=running
         menu.button?.title="译"
@@ -96,21 +121,36 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         showHome();return true
     }
     func pause(){
-        running=false;panel.orderOut(nil);home.message=""
+        startID+=1;credential="";running=false;panel.orderOut(nil);home.message=""
         refresh()
     }
     func begin(){
         refresh()
         guard home.trusted && home.configured else{showHome();return}
-        launchNews(start:true)
+        if settingsWindow?.isVisible==true {settingsWindow?.makeKeyAndOrderFront(nil);return}
+        startID+=1
+        let token=startID
+        Task { @MainActor in
+            if home.provider.local {
+                let state=await LanguageAvailability().status(from:Provider.source,to:Provider.target)
+                guard token==startID else{return}
+                guard state == .installed else{configure();return}
+            }
+            do {
+                credential=try !packaged && !home.provider.local ? Terra.key():home.provider.credential()
+                launchNews(start:true)
+            } catch {home.message=error.localizedDescription;showHome()}
+        }
     }
     func launchNews(start:Bool){
         if let n=NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.news").first {
             attach(n,start:start);return
         }
         guard let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple.news") else{home.message="未找到 Apple News，请先在本机安装或打开它。";showHome();return}
+        let token=startID
         NSWorkspace.shared.openApplication(at:url,configuration:NSWorkspace.OpenConfiguration()){[weak self] app,_ in
             Task { @MainActor in
+                guard self?.startID==token else{return}
                 guard let app=app else{self?.home.message="无法打开 News，请在本机打开后重试。";self?.showHome();return}
                 self?.attach(app,start:start)
             }
@@ -139,12 +179,12 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     func open(_ a:Article){
         clear()
         identity=a.id;prior=a
-        let r=Reader(a),backend=NewsEngine(a)
+        let r=Reader(a),backend=NewsEngine(a,service:home.provider.namespace)
         reader=r;engine=backend
         applyPreferences()
         r.onPause={ [weak self] in self?.pause() }
         r.onMode={ [weak self] in self?.home.chinese=$0 }
-        r.onRetry={ [weak self] in self?.lastError="";self?.modelOK=false;self?.send=nil;self?.endReached=false }
+        r.onRetry={ [weak self] in self?.lastError="";self?.endReached=false }
         for i in a.lines.indices {if let cached=backend.cached(i){r.page.zh[i]=cached}}
         panel.setFrame(a.region,display:false);panel.contentView=r
         lastBox=a.window
@@ -191,29 +231,27 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         Task { @MainActor in
             defer{self.fetching=false}
             do {
-                if self.send==nil {self.send=try Terra.client()}
-                guard let send=self.send else{throw TerraError.secret}
-                if !self.modelOK {
-                    let data=try await send("models/"+Terra.name,nil)
-                    guard (try JSONSerialization.jsonObject(with:data) as? [String:Any])?["id"] as? String==Terra.name else{throw TerraError.model}
-                    self.modelOK=true
-                }
                 guard version==self.revision,self.current(a.id) != nil else{return}
-                self.batchCount+=1
+                let provider=self.home.provider,secret=self.credential
+                if !provider.local {self.batchCount+=1}
                 logState("REQUEST",a.id.prefix(7),ids)
-                let rows=try await backend.translate(ids,kinds:kinds,previous:prior,headings:headings,send:send)
+                let rows=try await backend.translate(ids,remote:!provider.local){
+                    if provider.local {return try await provider.translateLocal(ids,lines:backend.lines)}
+                    let data=try backend.body(ids,kinds:kinds,previous:prior,headings:headings)
+                    return try await provider.remote(data,ids:ids,lines:backend.lines,secret:secret)
+                }
                 guard self.revision==version,self.reader===r else{logState("STALE retained only in original cache");return}
                 for row in rows {r.page.zh[row.id]=row.zh}
                 r.reflow()
             }catch{
                 guard self.revision==version else{return}
-                self.lastError=(error as? TerraError)?.rawValue ?? "网络异常，已停止自动请求"
+                self.lastError=(error as? RejectedRequest)?.reason ?? (error as? TerraError)?.rawValue ?? (self.home.provider.local ? "系统翻译失败，请检查语言包":"网络或响应异常，已停止自动请求")
                 logState("STOP",self.lastError)
             }
         }
     }
     func tick(){
-        if control.isShown && -lastCheck.timeIntervalSinceNow>1.4 {refresh(checkKey:false)}
+        if control.isShown && -lastCheck.timeIntervalSinceNow>1.4 {refresh()}
         guard running,let news=news else{return}
         if news.isTerminated {clear();pause();return}
         guard running,news.isActive else{if panel.isVisible {panel.orderOut(nil)};return}
@@ -239,7 +277,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let visible=r.visible
         let lo=visible.first ?? 0,hi=min(total-1,max(visible.last ?? 0,lo)+1)
         let near=Set(lo...min(total-1,hi+NewsEngine.maxBlocks-1))
-        let eligible=Set(near.filter{page.pieces[$0] != nil && page.zh[$0].isEmpty})
+        let eligible=Set((home.provider.local ? Set(page.pieces.keys):near).filter{
+            page.zh.indices.contains($0) && page.pieces[$0] != nil && page.zh[$0].isEmpty
+        })
         let photoOnly=visible.isEmpty && r.scroll.contentView.bounds.minY<70
         let pos=r.scroll.contentView.bounds.minY
         if abs(lastScroll-pos)>3 {endReached=false;lastScroll=pos}
@@ -259,16 +299,18 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             return
         }
         #endif
-        if !layoutStamp.isEmpty && !fetching && lastError.isEmpty && batchCount<60,let i=eligible.filter({$0<=hi}).min(){
+        let limited = !home.provider.local && batchCount>=60
+        let next=eligible.filter{lo...hi ~= $0}.min() ?? (home.provider.local ? eligible.min():nil)
+        if !layoutStamp.isEmpty && !fetching && lastError.isEmpty && !limited,let i=next {
             let ids=NewsEngine.plan(start:i,lines:page.source,eligible:eligible,kinds:page.kinds)
             if ids.isEmpty {lastError="当前段落超过 3,200 字符，已暂停"}
             else {request(ids,a,r,backend)}
         }
-        if batchCount>=60 && !fetching {lastError="已达到本次会话的请求上限"}
+        if limited && !fetching {lastError="已达到本次会话的请求上限"}
         if !scanning && !fetching && endReached && !visible.isEmpty && visible.contains(where:{page.pieces[$0]==nil}) {lastError="部分段落尚未在 News 加载"}
         let state=lastError.isEmpty ? (fetching ? "翻译中" : scanning ? "读取版式" : ready==total ? "全文已译":"随滚动翻译") : lastError
-        r.retry.isHidden=lastError.isEmpty || lastError==TerraError.pending.rawValue || batchCount>=60
-        r.status.stringValue="Terra   ·   \(ready) / \(total)   ·   \(state)"+(!scanning && !page.hasCapture ? "   ·   文本模式":"")
+        r.retry.isHidden=lastError.isEmpty || lastError==TerraError.pending.rawValue || limited
+        r.status.stringValue=String(home.provider.label.prefix(26))+"   ·   \(ready) / \(total)   ·   \(state)"+(!scanning && !page.hasCapture ? "   ·   文本模式":"")
         r.status.toolTip=r.status.stringValue
     }
 }
@@ -279,13 +321,9 @@ umask(0o077)
 var valid=true
 if packaged {
     let fm=FileManager.default
-    let file=fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/AppleNewsCN/workspace")
-    var info=stat()
-    valid=false
-    if lstat(file.path,&info)==0,info.st_uid==getuid(),info.st_mode & 0o177777 == 0o100600,
-       let path=try? String(contentsOf:file,encoding:.utf8),path.hasPrefix("/"),fm.changeCurrentDirectoryPath(path) {
-        valid=true
-    }
+    let root=URL.applicationSupportDirectory.appendingPathComponent("AppleNewsCN")
+    try? fm.createDirectory(at:root,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+    valid=fm.changeCurrentDirectoryPath(root.path)
 }
 if valid {try? FileManager.default.createDirectory(atPath:".build",withIntermediateDirectories:true)}
 let lockFD=valid ? open(".build/reader.lock",O_CREAT|O_RDWR|O_NOFOLLOW,0o600) : -1

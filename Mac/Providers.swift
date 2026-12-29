@@ -1,0 +1,126 @@
+import Foundation
+import Translation
+import Security
+
+enum Service:String,Codable,CaseIterable {
+    case apple="系统翻译"
+    case chat="Chat Completions"
+    case responses="Responses"
+}
+
+struct Provider:Codable,Equatable {
+    var service:Service = .apple
+    var base="https://api.openai.com/v1"
+    var model="gpt-4.1-mini"
+    var local:Bool {service == .apple}
+    var label:String {local ? "Apple 翻译":model}
+    var namespace:String {local ? "apple-en-zh-Hans-v1":"\(service.rawValue)|\(base)|\(model)"}
+    static let source=Locale.Language(identifier:"en")
+    static let target=Locale.Language(identifier:"zh-Hans")
+
+    static func load()->Self {
+        guard let data=UserDefaults.standard.data(forKey:"provider"),
+              let value=try? JSONDecoder().decode(Self.self,from:data) else{return Self()}
+        return value
+    }
+    func endpoint() throws -> URL {
+        guard !local,!model.isEmpty,model.count<=160,
+              let u=URL(string:base,encodingInvalidCharacters:false),let host=u.host,!host.isEmpty,
+              u.user==nil,u.password==nil,u.query==nil,u.fragment==nil,
+              u.scheme=="https" || (u.scheme=="http" && ["localhost","127.0.0.1","[::1]"].contains(host))
+        else{throw RejectedRequest(reason:"请填写模型和 HTTPS 基础地址；仅本机可用 HTTP。")}
+        return u.appendingPathComponent(service == .chat ? "chat/completions":"responses")
+    }
+    var keyQuery:[String:Any] {
+        [kSecClass as String:kSecClassGenericPassword,
+         kSecAttrService as String:"local.applenewscn.reader.api",
+         kSecAttrAccount as String:fingerprint(base)]
+    }
+    func key() throws -> String {
+        var query=keyQuery
+        query[kSecReturnData as String]=true
+        var result:CFTypeRef?
+        let status=SecItemCopyMatching(query as CFDictionary,&result)
+        if status==errSecItemNotFound {return ""}
+        guard status==errSecSuccess,let data=result as? Data,let value=String(data:data,encoding:.utf8)
+        else{throw RejectedRequest(reason:"无法读取钥匙串，请检查访问权限。")}
+        return value
+    }
+    func storeKey(_ key:String) throws {
+        _=try endpoint()
+        let query=keyQuery as CFDictionary
+        let status:OSStatus
+        if key.isEmpty {
+            status=SecItemDelete(query)
+            if status==errSecItemNotFound{return}
+        } else {
+            let fields=[kSecValueData as String:Data(key.utf8)]
+            let update=SecItemUpdate(query,fields as CFDictionary)
+            status=update==errSecItemNotFound
+                ? SecItemAdd(keyQuery.merging(fields){_,v in v} as CFDictionary,nil):update
+        }
+        guard status==errSecSuccess else{throw RejectedRequest(reason:"钥匙串写入失败，请重新授权。")}
+    }
+    func credential(_ draft:String="") throws -> String {
+        if local {return ""}
+        let url=try endpoint()
+        let secret=try draft.isEmpty ? key():draft
+        guard !secret.contains(where:{$0.isWhitespace}),
+              !secret.isEmpty || ["localhost","127.0.0.1","[::1]"].contains(url.host ?? "")
+        else{throw RejectedRequest(reason:"请为此地址输入有效的 API 密钥。")}
+        return secret
+    }
+    func translateLocal(_ ids:[Int],lines:[String]) async throws -> [Terra.Row] {
+        guard await LanguageAvailability().status(from:Self.source,to:Self.target) == .installed
+        else {throw RejectedRequest(reason:"请在「译 → 翻译服务」中下载语言包。")}
+        let session=TranslationSession(installedSource:Self.source,target:Self.target)
+        let requests=ids.map{TranslationSession.Request(sourceText:lines[$0],clientIdentifier:String($0))}
+        let responses=try await session.translations(from:requests)
+        guard responses.count==ids.count else{throw TerraError.invalid}
+        return try ids.map{i in
+            guard let r=responses.first(where:{$0.clientIdentifier==String(i)}) else{throw TerraError.invalid}
+            return Terra.Row(id:i,zh:r.targetText.trimmingCharacters(in:.whitespacesAndNewlines))
+        }
+    }
+    func remote(_ data:Data,ids:[Int],lines:[String],secret:String) async throws -> [Terra.Row] {
+        var request=URLRequest(url:try endpoint())
+        guard var payload=try JSONSerialization.jsonObject(with:data) as? [String:Any],
+              let input=payload["input"] as? String else{throw TerraError.invalid}
+        payload["model"]=model
+        if service == .chat {
+            let rules=NewsEngine.rules + "\n只返回 JSON 对象 {\"translations\":[{\"id\":0,\"zh\":\"译文\"}]}，id 必须使用输入中的编号，译文内不用换行。"
+            payload=["model":model,"messages":[["role":"system","content":rules],["role":"user","content":input]]]
+        }
+        request.httpMethod="POST"
+        request.httpBody=try JSONSerialization.data(withJSONObject:payload)
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        if !secret.isEmpty {request.setValue("Bearer "+secret,forHTTPHeaderField:"Authorization")}
+        let config=URLSessionConfiguration.ephemeral
+        config.urlCache=nil;config.httpCookieStorage=nil;config.urlCredentialStorage=nil
+        config.timeoutIntervalForResource=100
+        let session=URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
+        defer{session.finishTasksAndInvalidate()}
+        let (output,response)=try await session.data(for:request)
+        let code=(response as? HTTPURLResponse)?.statusCode ?? 0
+        if [400,401,403,404,405,422,429].contains(code) {
+            throw RejectedRequest(reason:"服务拒绝请求（\(code)），请检查地址、模型、密钥或额度。")
+        }
+        guard code==200 else{throw TerraError.service}
+        if service == .responses {return try Terra.decode(output,ids,allowOriginal:lines)}
+        struct Chat:Decodable {
+            struct Choice:Decodable {
+                struct Message:Decodable {let content:String}
+                let message:Message
+                let finish_reason:String?
+            }
+            let choices:[Choice]
+        }
+        guard let choice=try JSONDecoder().decode(Chat.self,from:output).choices.first,
+              choice.finish_reason==nil || choice.finish_reason=="stop" else{throw TerraError.invalid}
+        var text=choice.message.content.trimmingCharacters(in:.whitespacesAndNewlines)
+        if text.hasPrefix("```"),text.hasSuffix("```") {
+            text=text.split(separator:"\n").dropFirst().dropLast().joined(separator:"\n")
+        }
+        return try Terra.decodeRows(text,ids,allowOriginal:lines)
+    }
+}

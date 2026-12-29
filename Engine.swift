@@ -12,10 +12,10 @@ struct NewsEngine {
     let directory:URL
     let lines:[String]
     let title:String
-    init(_ a:Article){
+    init(_ a:Article,service:String=Terra.name){
         title=(a.title.components(separatedBy:" - ").last ?? "")+" · "+a.lines.prefix(3).joined(separator:" ")
         lines=a.lines
-        directory=URL(fileURLWithPath:".local/news/"+fingerprint(Terra.name+Self.rules+a.id+"v3"))
+        directory=URL(fileURLWithPath:".local/news/"+fingerprint(service+Self.rules+a.id+"v3"))
     }
     func path(_ i:Int)->URL{
         directory.appendingPathComponent(fingerprint(String(i)+"|"+lines[i])+".json")
@@ -66,15 +66,17 @@ struct NewsEngine {
         }
         if !anchors.isEmpty {context["已译标题（同一人名须沿用此译名）"]=anchors.prefix(3).joined(separator:"\n")}
         let input=try JSONSerialization.data(withJSONObject:["context":context,"blocks":blocks],options:.sortedKeys)
+        return try Self.payload(input:input,units:ids.reduce(0,{$0+lines[$1].utf16.count}))
+    }
+    static func payload(input:Data,units:Int) throws -> Data {
         let item:[String:Any]=["type":"object","additionalProperties":false,"required":["id","zh"],"properties":["id":["type":"integer"],"zh":["type":"string"]]]
         let schema:[String:Any]=["type":"object","additionalProperties":false,"required":["translations"],"properties":["translations":["type":"array","items":item]]]
         let format:[String:Any]=["type":"json_schema","name":"news_translation","strict":true,"schema":schema]
-        return try JSONSerialization.data(withJSONObject:["model":Terra.name,"store":false,"instructions":Self.rules,"input":String(decoding:input,as:UTF8.self),"text":["format":format],"max_output_tokens":min(3072,768+ids.reduce(0,{$0+lines[$1].utf16.count}))],options:.sortedKeys)
+        return try JSONSerialization.data(withJSONObject:["model":Terra.name,"store":false,"instructions":Self.rules,"input":String(decoding:input,as:UTF8.self),"text":["format":format],"max_output_tokens":min(3072,768+units)],options:.sortedKeys)
     }
-    func translate(_ ids:[Int],kinds:[Int:String],previous:String,headings:[Int:String],send:Terra.Send) async throws -> [Terra.Row] {
-        let data=try body(ids,kinds:kinds,previous:previous,headings:headings)
+    func translate(_ ids:[Int],remote:Bool,perform:() async throws -> [Terra.Row]) async throws -> [Terra.Row] {
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-        let locks=ids.map{path($0).appendingPathExtension("pending")}
+        let locks=remote ? ids.map{path($0).appendingPathExtension("pending")} : []
         var acquired=[URL]()
         for lock in locks {
             let fd=open(lock.path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0o600)
@@ -88,14 +90,22 @@ struct NewsEngine {
             for u in acquired {try? FileManager.default.removeItem(at:u)}
             return ids.compactMap{i in cached(i).map{Terra.Row(id:i,zh:$0)}}
         }
-        let start=Date()
-        let output=try await send("responses",data)
-        if let dict=try? JSONSerialization.jsonObject(with:output) as? [String:Any],let usage=dict["usage"] as? [String:Any] {
-            print("USAGE",ids,usage["input_tokens"] as? Int ?? 0,usage["output_tokens"] as? Int ?? 0,String(format:"%.2fs",-start.timeIntervalSinceNow));fflush(stdout)
+        let rows:[Terra.Row]
+        do {
+            rows=try await perform()
+        } catch let error as RejectedRequest {
+            for u in acquired {try? FileManager.default.removeItem(at:u)}
+            throw error
         }
-        let rows=try Terra.decode(output,ids,allowOriginal:lines)
+        guard rows.map(\.id)==ids,rows.allSatisfy({!$0.zh.isEmpty}) else{throw TerraError.invalid}
         for row in rows {try JSONEncoder().encode(row).write(to:path(row.id),options:.atomic)}
         for u in acquired {try? FileManager.default.removeItem(at:u)}
         return rows
     }
+}
+
+// A definitive rejection is safe to retry after correcting configuration.
+struct RejectedRequest:LocalizedError {
+    let reason:String
+    var errorDescription:String? {reason}
 }

@@ -83,6 +83,9 @@ struct Terra {
         let env=try JSONDecoder().decode(Envelope.self,from:data)
         let parts=env.output.filter{$0.type=="message"}.flatMap{$0.content ?? []}
         guard env.status=="completed",parts.count==1,parts[0].type=="output_text",let text=parts[0].text else{throw TerraError.invalid}
+        return try decodeRows(text,ids,allowOriginal:allowOriginal)
+    }
+    static func decodeRows(_ text:String,_ ids:[Int],allowOriginal:[String])throws->[Row]{
         let rows=try JSONDecoder().decode(Result.self,from:Data(text.utf8)).translations
         guard rows.map({$0.id})==ids,rows.allSatisfy({($0.zh.range(of:"[一-鿿]",options:.regularExpression) != nil || (allowOriginal.indices.contains($0.id) && allowOriginal[$0.id].count<=65 && allowOriginal[$0.id]==$0.zh)) && !$0.zh.contains("\n")}) else{throw TerraError.invalid}
         return rows
