@@ -23,6 +23,8 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     var engine:NewsEngine?
     var protectedIDs=Set<Int>()
     var resendIDs=Set<Int>()
+    var previousMisses=Set<Int>()
+    var missingSince:Date?
     var retryAt=Date.distantPast
     var retryCount=0
     var uncertainReason=""
@@ -56,6 +58,12 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         panel.isReleasedWhenClosed=false;panel.appearance=NSAppearance(named:.darkAqua)
     }
     func applicationDidFinishLaunching(_ notification:Notification){
+        if readyWorkspace {
+            Task {await TranslationCache.shared.sweep()}
+            timers.append(Timer.scheduledTimer(withTimeInterval:3600,repeats:true){_ in
+                Task {await TranslationCache.shared.sweep()}
+            })
+        }
         menu=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
         menu.button?.target=self
         menu.button?.action=#selector(toggleHome)
@@ -149,6 +157,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     }
     func pause(){
         startID+=1;waitingForAccess=false;credential="";running=false;panel.orderOut(nil);home.message=""
+        clear()
         refresh()
     }
     func begin(){
@@ -210,7 +219,8 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     }
     func clear(){
         panel.orderOut(nil);panel.contentView=nil;reader=nil;engine=nil;prior=nil
-        protectedIDs.removeAll();resendIDs.removeAll();uncertainReason=""
+        protectedIDs.removeAll();resendIDs.removeAll();previousMisses.removeAll();uncertainReason=""
+        missingSince=nil;retryReason=""
         retryAt = .distantPast;retryCount=0;serverFailure=nil;batchCap=NewsEngine.maxBlocks
         revision+=1;identity="";scanning=false;lastError="";endReached=false;layoutStamp=""
     }
@@ -236,7 +246,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             self.lastError="";self.endReached=false;self.retryCount=0
         }
         if !home.provider.local {
-            protectedIDs=backend.unresolved(Array(a.lines.indices))
+            // A new visit may request missing translations again, once per block.
+            // A failure in this visit stays protected until explicit retry or exit.
+            previousMisses=backend.unresolved(Array(a.lines.indices))
         }
         for i in a.lines.indices {
             if let cached=backend.cached(i) {r.page.zh[i]=cached}
@@ -281,7 +293,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         fetching=true
         let version=revision
         let provider=home.provider
-        let authorized=resendIDs.intersection(ids)
+        let authorized=resendIDs.union(previousMisses).intersection(ids)
         let prior=first>0 ? r.page.zh[first-1]:""
         let headings=Dictionary(uniqueKeysWithValues:r.page.zh.prefix(6).enumerated().map{($0.offset,$0.element)})
         let kinds=r.page.kinds
@@ -293,6 +305,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
                 logState("REQUEST",a.id.prefix(7),ids)
                 let body=provider.local ? nil:try backend.body(ids,kinds:kinds,previous:prior,headings:headings)
                 let rows=try await backend.translate(ids,remote:!provider.local,resend:authorized){
+                    guard self.revision==version,self.reader===r,self.current(a.id) != nil else{
+                        throw VisitEnded()
+                    }
                     if provider.local {return try await provider.translateLocal(ids,lines:backend.lines)}
                     guard let data=body else{throw TerraError.article}
                     self.batchCount+=1;self.lastRequest=Date()
@@ -302,10 +317,11 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
                 self.retryCount=0
                 self.protectedIDs.subtract(rows.map(\.id))
                 self.resendIDs.subtract(rows.map(\.id))
+                self.previousMisses.subtract(rows.map(\.id))
                 for row in rows {r.page.zh[row.id]=row.zh}
                 r.reflow()
             }catch{
-                guard self.revision==version else{return}
+                guard self.revision==version,self.reader===r,!(error is VisitEnded) else{return}
                 if let rejection=error as? RejectedRequest {
                     if rejection.reduceBatch && ids.count>1 {
                         self.batchCap=max(1,ids.count/2)
@@ -324,6 +340,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
                     let locked=backend.unresolved(ids)
                     if !locked.isEmpty {
                         self.resendIDs.subtract(ids)
+                        self.previousMisses.subtract(ids)
                         self.protectedIDs.formUnion(locked)
                         if let failure=error as? ServiceFailure {
                             self.serverFailure=failure
@@ -352,10 +369,21 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         if news.isTerminated {clear();pause();return}
         guard running,news.isActive else{if panel.isVisible {panel.orderOut(nil)};return}
         guard let a=Article.current(ax,prior:prior) else{
-            if !identity.isEmpty {clear();logState("NO ARTICLE")}
+            panel.orderOut(nil)
+            // AX can briefly lose the article while News reflows. Do not turn
+            // one dropped observation into permission to resend a paid batch.
+            if missingSince==nil {missingSince=Date()}
+            if !identity.isEmpty,let since=missingSince,-since.timeIntervalSinceNow>=1 {
+                clear();logState("NO ARTICLE")
+            }
             candidate="";stable=0;return
         }
-        if candidate != a.id {candidate=a.id;stable=0;clear();return}
+        missingSince=nil
+        if candidate != a.id {
+            candidate=a.id;stable=0
+            if identity != a.id {clear()}
+            return
+        }
         stable+=1
         guard stable>=2 else{return}
         if identity != a.id || reader?.page.source != a.lines {open(a);return}
@@ -373,7 +401,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let visible=r.visible
         let lo=visible.first ?? 0,hi=min(total-1,max(visible.last ?? 0,lo)+1)
         let near=Set(lo...min(total-1,hi+NewsEngine.maxBlocks-1))
-        let eligible=Set((home.provider.local ? Set(page.pieces.keys):near.union(resendIDs)).filter{
+        let eligible=Set((home.provider.local ? Set(page.pieces.keys):near.union(resendIDs).union(previousMisses)).filter{
             page.zh.indices.contains($0) && page.pieces[$0] != nil && page.zh[$0].isEmpty
         })
         let photoOnly=visible.isEmpty && r.scroll.contentView.bounds.minY<70
@@ -395,7 +423,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             return
         }
         #endif
-        let resend=resendIDs.intersection(eligible)
+        let resend=resendIDs.union(previousMisses).intersection(eligible)
         let candidates=resend.isEmpty ? eligible.subtracting(protectedIDs):resend
         let next=resend.min() ?? candidates.filter{lo...hi ~= $0}.min() ?? (home.provider.local ? candidates.min():nil)
         let limited = !home.provider.local && batchCount>=60

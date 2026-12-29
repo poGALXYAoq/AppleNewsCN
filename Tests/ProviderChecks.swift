@@ -70,6 +70,17 @@ import Cocoa
         precondition(other.unresolved([0,1])==pending)
         _=try await other.translate([0],remote:true,resend:[0]){[Terra.Row(id:0,zh:"城市")]}
         precondition(other.unresolved([0,1])==[1] && other.cached(0)=="城市")
+        let reopened=NewsEngine(article,service:bad.namespace)
+        let misses=reopened.unresolved([0,1])
+        precondition(misses==[1])
+        _=try await reopened.translate([1],remote:true,resend:misses){[Terra.Row(id:1,zh:"车站")]}
+        _=try await reopened.translate([0,1],remote:true){fatalError("reopening a cached article must not send")}
+        precondition(reopened.cached(0)=="城市" && reopened.cached(1)=="车站" && reopened.unresolved([0,1]).isEmpty)
+        let departed=NewsEngine(article,service:"visit-ended")
+        do {
+            _=try await departed.translate([0],remote:true){throw VisitEnded()}
+        } catch is VisitEnded {}
+        precondition(departed.unresolved([0]).isEmpty)
         for name in ["limited","large","unavailable"] {
             var p=provider;p.model=name
             let service=NewsEngine(article,service:p.namespace)
@@ -90,6 +101,20 @@ import Cocoa
         let result=try Terra.decodeRows(multiline,[0],allowOriginal:["By Editor\u{2028}Updated today"])
         precondition(result.first?.zh=="署名 更新时间")
         precondition((try? Terra.decodeRows(multiline,[0],allowOriginal:["Single line"]))==nil)
+        let now=Date()
+        let stale=backend.path(0),old=backend.path(1),newest=reopened.path(1)
+        try fm.setAttributes([.modificationDate:now.addingTimeInterval(-72*3600-1)],ofItemAtPath:stale.path)
+        try fm.setAttributes([.modificationDate:now.addingTimeInterval(-71*3600)],ofItemAtPath:old.path)
+        precondition(backend.cached(0)==nil && backend.cached(1)=="车站")
+        await TranslationCache.shared.sweep(now:now)
+        precondition(!fm.fileExists(atPath:stale.path) && backend.cached(1)=="车站")
+        try fm.setAttributes([.modificationDate:now.addingTimeInterval(1)],ofItemAtPath:newest.path)
+        let size=try newest.resourceValues(forKeys:[.fileAllocatedSizeKey,.fileSizeKey])
+        let budget=max(size.fileAllocatedSize ?? 0,size.fileSize ?? 0)
+        let small=TranslationCache(root:backend.directory.deletingLastPathComponent(),limit:budget)
+        await small.sweep(now:now)
+        precondition(backend.cached(1)==nil && reopened.cached(0)==nil && reopened.cached(1)=="车站")
+        print("PASS visit cancellation, reopen only missing IDs, 72h expiry and global eviction")
         print("PASS provider routes, credentials, ID validation, cache isolation and retry policy")
     }
 }
