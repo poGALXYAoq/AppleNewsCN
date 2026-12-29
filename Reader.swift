@@ -148,6 +148,8 @@ final class Reader:NSView {
     let closeButton=NSButton(image:NSImage(systemSymbolName:"xmark.circle.fill",accessibilityDescription:"关闭")!,target:nil,action:nil)
     let status=NSTextField(labelWithString:"正在读取文章…")
     let retry=NSButton(title:"重试",target:nil,action:nil)
+    let service=NSButton(title:"切换服务…",target:nil,action:nil)
+    var onService:(()->Void)?
     var onRetry:(()->Void)?
     var onPause:(()->Void)?
     var onMode:((Bool)->Void)?
@@ -168,11 +170,13 @@ final class Reader:NSView {
         status.font = .systemFont(ofSize:12,weight:.medium);status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
         retry.target=self;retry.action=#selector(resume);retry.isHidden=true
-        for control in [mode,closeButton,status,retry] as [NSView]{addSubview(control)}
+        service.target=self;service.action=#selector(configure);service.isHidden=true
+        for control in [mode,closeButton,status,retry,service] as [NSView]{addSubview(control)}
     }
     required init?(coder:NSCoder){fatalError()}
     @objc func quit(){onPause?()}
     @objc func resume(){onRetry?()}
+    @objc func configure(){onService?()}
     @objc func toggle(){onMode?(mode.selectedSegment==1)}
     var visible:[Int] {
         let view=scroll.contentView.bounds
@@ -203,7 +207,9 @@ final class Reader:NSView {
         if scroll.frame != area {scroll.frame=area;reflow()}
         mode.frame=CGRect(x:bounds.width-198,y:9,width:144,height:28)
         closeButton.frame=CGRect(x:bounds.width-47,y:9,width:28,height:28)
-        status.frame=CGRect(x:18,y:14,width:max(70,bounds.width-310),height:20)
-        retry.frame=CGRect(x:bounds.width-278,y:9,width:72,height:28)
+        let shift:CGFloat=service.isHidden ? 0:100
+        status.frame=CGRect(x:18,y:14,width:max(15,bounds.width-340-shift),height:20)
+        retry.frame=CGRect(x:bounds.width-310-shift,y:9,width:104,height:28)
+        service.frame=CGRect(x:bounds.width-305,y:9,width:100,height:28)
     }
 }

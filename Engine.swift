@@ -77,14 +77,19 @@ struct NewsEngine {
         let format:[String:Any]=["type":"json_schema","name":"news_translation","strict":true,"schema":schema]
         return try JSONSerialization.data(withJSONObject:["model":Terra.name,"store":false,"instructions":Self.rules,"input":String(decoding:input,as:UTF8.self),"text":["format":format],"max_output_tokens":min(3072,768+units)],options:.sortedKeys)
     }
-    func translate(_ ids:[Int],remote:Bool,perform:() async throws -> [Terra.Row]) async throws -> [Terra.Row] {
+    func translate(_ ids:[Int],remote:Bool,resend:Set<Int>=[],perform:() async throws -> [Terra.Row]) async throws -> [Terra.Row] {
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        if ids.contains(where:{cached($0) != nil}){
+            return ids.compactMap{i in cached(i).map{Terra.Row(id:i,zh:$0)}}
+        }
         let locks=remote ? ids.map{path($0).appendingPathExtension("pending")} : []
         var acquired=[URL]()
-        for lock in locks {
+        for (id,lock) in zip(ids,locks) {
             let fd=open(lock.path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0o600)
             if fd<0 {
                 let exists=errno==EEXIST
+                // A user-authorized resend keeps the original marker until cache commit.
+                if exists && resend.contains(id) {continue}
                 for u in acquired {try? FileManager.default.removeItem(at:u)}
                 throw exists ? TerraError.pending:TerraError.storage
             }
@@ -103,7 +108,7 @@ struct NewsEngine {
         }
         guard rows.map(\.id)==ids,rows.allSatisfy({!$0.zh.isEmpty}) else{throw TerraError.invalid}
         for row in rows {try JSONEncoder().encode(row).write(to:path(row.id),options:.atomic)}
-        for u in acquired {try? FileManager.default.removeItem(at:u)}
+        for u in locks {try? FileManager.default.removeItem(at:u)}
         return rows
     }
 }
@@ -111,5 +116,11 @@ struct NewsEngine {
 // A definitive rejection is safe to retry after correcting configuration.
 struct RejectedRequest:LocalizedError {
     let reason:String
+    var retryAfter:TimeInterval?=nil
+    var reduceBatch=false
+    func delay(attempt:Int)->TimeInterval? {
+        guard let retryAfter,attempt<2 else{return nil}
+        return max(retryAfter,attempt==0 ? 2:5)
+    }
     var errorDescription:String? {reason}
 }

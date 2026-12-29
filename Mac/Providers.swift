@@ -2,6 +2,11 @@ import Foundation
 import Translation
 import Security
 
+struct ServiceFailure:LocalizedError {
+    let status:Int
+    var errorDescription:String? {"翻译接口返回服务端错误（HTTP \(status)）"}
+}
+
 enum Service:String,Codable,CaseIterable {
     case apple="系统翻译"
     case chat="Chat Completions"
@@ -193,9 +198,28 @@ struct Provider:Codable,Equatable {
         config.timeoutIntervalForRequest=TimeInterval(o.timeout)
         let session=URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
         defer{session.finishTasksAndInvalidate()}
-        let (output,response)=try await session.data(for:request)
+        let output:Data,response:URLResponse
+        do {
+            (output,response)=try await session.data(for:request)
+        } catch let e as URLError where [.notConnectedToInternet,.cannotFindHost,.dnsLookupFailed,.cannotConnectToHost].contains(e.code) {
+            throw RejectedRequest(reason:"未能连接翻译服务",retryAfter:0)
+        }
         let code=(response as? HTTPURLResponse)?.statusCode ?? 0
-        if [400,401,403,404,405,422,429].contains(code) {
+        if code==429 {
+            let header=(response as? HTTPURLResponse)?.value(forHTTPHeaderField:"Retry-After")
+            let object=try? JSONSerialization.jsonObject(with:output) as? [String:Any]
+            let detail=object?["error"] as? [String:Any]
+            if detail?["code"] as? String=="insufficient_quota" {
+                throw RejectedRequest(reason:"模型额度不足，请检查账户余额。")
+            }
+            let seconds=header.flatMap(Double.init)
+            // Do not retry earlier than an unrecognized or long server deadline.
+            let canRetry=header==nil || seconds.map{(0...120).contains($0)}==true
+            throw RejectedRequest(reason:"服务限流（429）",retryAfter:canRetry ? (seconds ?? 0):nil)
+        }
+        if (500...599).contains(code) {throw ServiceFailure(status:code)}
+        if code==413 {throw RejectedRequest(reason:"请求过大（413）",reduceBatch:true)}
+        if [400,401,403,404,405,422].contains(code) {
             throw RejectedRequest(reason:"服务拒绝请求（\(code)），请检查地址、模型、密钥或额度。")
         }
         guard code==200 else{throw TerraError.service}

@@ -57,13 +57,35 @@ import Cocoa
             _=try await other.translate([0,1],remote:true){fatalError("duplicate request")}
             fatalError("missing pending lock")
         } catch TerraError.pending {}
-        let fallback=NewsEngine(article,service:Provider().namespace)
         let pending=other.unresolved([0,1])
         precondition(pending==[0,1])
-        _=try await fallback.translate([0,1],remote:false){
-            [Terra.Row(id:0,zh:"城市"),Terra.Row(id:1,zh:"车站")]
+        do {
+            _=try await other.translate([0,1],remote:true,resend:[0]){fatalError("unapproved resend")}
+            fatalError("should require approval for both IDs")
+        } catch TerraError.pending {}
+        do {
+            _=try await other.translate([0],remote:true,resend:[0]){throw RejectedRequest(reason:"test")}
+            fatalError("expected rejection")
+        } catch is RejectedRequest {}
+        precondition(other.unresolved([0,1])==pending)
+        _=try await other.translate([0],remote:true,resend:[0]){[Terra.Row(id:0,zh:"城市")]}
+        precondition(other.unresolved([0,1])==[1] && other.cached(0)=="城市")
+        for name in ["limited","large","unavailable"] {
+            var p=provider;p.model=name
+            let service=NewsEngine(article,service:p.namespace)
+            do {
+                _=try await service.translate([0,1],remote:true){
+                    try await p.remote(body,ids:[0,1],lines:lines,secret:"fixture")
+                }
+                fatalError("expected failure")
+            } catch let failure as ServiceFailure {
+                precondition(name=="unavailable" && failure.status==503 && service.unresolved([0,1])==[0,1])
+            } catch let rejected as RejectedRequest {
+                precondition(service.unresolved([0,1]).isEmpty)
+                if name=="large" {precondition(rejected.reduceBatch)}
+                else {precondition(name=="limited" && rejected.delay(attempt:0)==7 && rejected.delay(attempt:2)==nil)}
+            }
         }
-        precondition(other.unresolved([0,1])==pending && other.cached(0)==nil && fallback.cached(0)=="城市")
         let multiline=#"{"translations":[{"id":0,"zh":"署名\n更新时间"}]}"#
         let result=try Terra.decodeRows(multiline,[0],allowOriginal:["By Editor\u{2028}Updated today"])
         precondition(result.first?.zh=="署名 更新时间")

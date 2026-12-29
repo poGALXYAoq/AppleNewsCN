@@ -159,7 +159,7 @@ struct ServiceSettings:View {
             if let t=draft.options.temperature {
                 Slider(value:Binding(get:{t},set:{draft.options.temperature=$0}),in:0...2,step:0.1){Text(String(format:"%.1f",t))}
             }
-            Text("默认由模型决定温度；部分模型不支持手动设置。阅读请求串行发送，失败不会自动重发。").foregroundStyle(.secondary)
+            Text("默认由模型决定温度；部分模型不支持手动设置。连接失败或限流最多重试两次，结果未知不会自动重发。").foregroundStyle(.secondary)
             Button("恢复请求默认值"){
                 let old=draft.options
                 draft.options=Tuning(prompt:old.prompt,glossary:old.glossary,multi:old.multi)
@@ -250,7 +250,7 @@ struct ServiceSettings:View {
                     rows=try await draft.remote(body,ids:[0],lines:lines,secret:draft.credential(secret))
                 }
                 status=String(format:"测试成功 · %.2f 秒 · ",-started.timeIntervalSinceNow)+String((rows.first?.zh ?? "").prefix(70))
-            } catch {status=(error as? RejectedRequest)?.reason ?? "翻译失败，请检查服务配置和输出格式。"}
+            } catch {status=(error as? ServiceFailure)?.localizedDescription ?? (error as? RejectedRequest)?.reason ?? "翻译失败，请检查服务配置和输出格式。"}
         }
     }
 }
