@@ -35,6 +35,27 @@ struct Article {
         }
         return result
     }
+    // News exposes the entire document before it creates individual views
+    // for off-screen paragraphs. Strip publisher footers before prefetch.
+    static func readingLines(_ lines:[String])->[String] {
+        let footer:Set<String>=["download our app","visit our website","subscribe to our newsletter","more from reuters","related articles","recommended stories","more on this topic"]
+        guard let end=lines.indices.dropFirst(5).first(where:{
+            let line=lines[$0].lowercased()
+            return footer.contains(line) || line.hasPrefix("our standards: the thomson reuters trust principles")
+        }) else{return lines}
+        return Array(lines[..<end])
+    }
+    static func inferredKinds(_ lines:[String])->[Int:String] {
+        var result=[Int:String]()
+        for (i,line) in lines.enumerated(){
+            let lower=line.lowercased()
+            if lower.hasPrefix("by ") || lower.hasPrefix("reporting by ") {result[i]="署名"}
+            else if i<3 && line.count<160 && line.count>24 {result[i]="标题"}
+            else if line.count<80 && line==line.uppercased() {result[i]="小标题"}
+            else {result[i]="正文"}
+        }
+        return result
+    }
     static func current(_ ax:Element,prior:Article?=nil)->Article? {
         guard let obj=attr(ax,"AXFocusedWindow"),CFGetTypeID(obj)==AXUIElementGetTypeID() else{return nil}
         let w=obj as! Element, bounds=frame(w)
@@ -76,7 +97,8 @@ struct Article {
                 }
             }
         }
-        let lines=cleaned(raw)
+        let document=cleaned(raw)
+        let lines=readingLines(document)
         guard rect.width>360,rect.height>260,lines.count>=2,lines.contains(where:{$0.count>=90}) else{return nil}
         // News can move its parallax cover and label within AXValue during a page turn.
         // Keep the first reading order only for exactly the same multiset and title.
@@ -84,7 +106,9 @@ struct Article {
            old.lines==lines || old.lines.sorted()==lines.sorted() {
             return Article(id:old.id,title:title,raw:old.raw,lines:old.lines,area:a,window:bounds,region:rect,logo:logo,windowControls:controls)
         }
-        return Article(id:identity(title,lines),title:title,raw:raw,lines:lines,area:a,window:bounds,region:rect,logo:logo,windowControls:controls)
+        // Keep the existing cache fingerprint: trimming a suffix does not
+        // change the IDs or source hashes of any remaining block.
+        return Article(id:identity(title,document),title:title,raw:raw,lines:lines,area:a,window:bounds,region:rect,logo:logo,windowControls:controls)
     }
     // A parallax cover moves at a different speed from the story text.
     // Bind it to the object marker in reading order, never to its apparent screen neighbour.

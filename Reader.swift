@@ -3,6 +3,8 @@ final class Sheet:NSView {
     override var isFlipped: Bool {true}
     var source:[String],zh:[String]
     var pieces=[Int:Article.Piece]()
+    private(set) var nativeRange:ClosedRange<Int>?
+    var inferred=[Int:String]()
     var kinds:[Int:String]{pieces.mapValues{$0.kind}}
     var anchors=[CGFloat]()
     var paints=[(CGRect,()->Void)]()
@@ -45,6 +47,9 @@ final class Sheet:NSView {
     func ingest(_ a:Article,_ shot:CGImage?){
         if let shot,let detected=Self.darkPaper(shot,area:a.region,window:a.window){dark=detected}
         let nodes=a.pieces()
+        let ids=nodes.map(\.id).filter{$0>=0}
+        if let first=ids.min(),let last=ids.max() {nativeRange=first...last}
+        else {nativeRange=nil}
         let clip=CGRect(x:a.region.minX,y:a.sourceTop,width:a.region.width,height:a.region.height-12)
         for p in nodes {
             let i=p.id
@@ -74,6 +79,12 @@ final class Sheet:NSView {
                 }
             }
         }
+    }
+    // A gap inside the current AX range (e.g. a publisher's summary list)
+    // is not evidence that we need to turn the native page.
+    func needsNativePage(_ id:Int)->Bool {
+        guard pictures[id]==nil,let nativeRange else{return false}
+        return pieces[id] != nil || !nativeRange.contains(id)
     }
     override func draw(_ dirtyRect:NSRect){
         paper.setFill();dirtyRect.fill()
@@ -123,7 +134,7 @@ final class Sheet:NSView {
                 image(partial);y+=9
             }
             anchors.append(y)
-            let p=pieces[i],kind=p?.kind ?? "正文"
+            let p=pieces[i],kind=p?.kind ?? inferred[i] ?? "正文"
             let heading=kind=="标题" || kind=="小标题",caption=kind=="图注或栏目" || kind=="署名"
             let quote=kind=="小标题" && (p?.box.width ?? base)<base*0.94
             let centered = !reflowText && (quote || (base<600 && i<6 && source[i].count<180))
@@ -254,7 +265,17 @@ final class Reader:NSView {
             return bottom>view.minY && page.anchors[i]<view.maxY+50
         }
     }
-    func reflow(go:Int?=nil){
+    struct Position {
+        let index:Int
+        let offset:CGFloat
+    }
+    var position:Position? {
+        let y=scroll.contentView.bounds.minY
+        guard !page.anchors.isEmpty else{return nil}
+        let index=page.anchors.lastIndex(where:{$0<=y}) ?? 0
+        return Position(index:index,offset:y-page.anchors[index])
+    }
+    func reflow(go:Int?=nil,restore:Position?=nil){
         guard bounds.width>300 else{return}
         let offset=scroll.contentView.bounds.minY
         let index=page.anchors.lastIndex(where:{$0<=offset})
@@ -262,7 +283,11 @@ final class Reader:NSView {
         scroll.backgroundColor=page.paper
         page.compose(bounds.width)
         var target=offset
-        if let i=go,page.anchors.indices.contains(i){target=page.anchors[i]-135}
+        if let saved=restore,page.anchors.indices.contains(saved.index) {
+            let stop=saved.index+1<page.anchors.count ? page.anchors[saved.index+1]:page.frame.height
+            target=min(stop-1,page.anchors[saved.index]+saved.offset)
+        }
+        else if let i=go,page.anchors.indices.contains(i){target=page.anchors[i]-135}
         else if let i=index,page.anchors.indices.contains(i) {
             let stop=i+1<page.anchors.count ? page.anchors[i+1]:page.frame.height
             target=min(stop-20,page.anchors[i]+relative)

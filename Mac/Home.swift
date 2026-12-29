@@ -22,6 +22,9 @@ import Translation
     }
     @Published var section=0
     @Published var lastIssue=""
+    @Published var prefetch=UserDefaults.standard.object(forKey:"prefetch") as? Bool ?? true {
+        didSet {UserDefaults.standard.set(prefetch,forKey:"prefetch")}
+    }
     var refresh:()->Void={}
     var authorize:()->Void={}
     @Published var chinese=UserDefaults.standard.bool(forKey:"chinese") {

@@ -5,6 +5,11 @@ import SwiftUI
 import Translation
 
 final class Panel:NSPanel {
+    var activateReader:(()->Bool)?
+    override func sendEvent(_ event:NSEvent){
+        if event.type == .leftMouseDown,activateReader?()==true {return}
+        super.sendEvent(event)
+    }
     override var canBecomeKey:Bool {true}
     override func cancelOperation(_ sender:Any?){(contentView as? Reader)?.onPause?()}
 }
@@ -37,6 +42,11 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     var revision=0
     var lanes=RequestLanes()
     var readingQueue=ReadingQueue()
+    private var inferred=[Int:String]()
+    private var bookmarks=[(window:Element,article:String,position:Reader.Position)]()
+    private var restorePosition:Reader.Position?
+    private var parked=false
+    private var lastBackgroundCheck=Date.distantPast
     var fetching:Bool {lanes.busy(home.provider.namespace)}
     var scanning=false
     var resumeAnchor:(article:String,block:Int)?
@@ -61,9 +71,14 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     override init(){
         super.init()
         panel.level = .floating;panel.hidesOnDeactivate=false;panel.hasShadow=false
+        panel.activateReader={ [weak self] in
+            guard let self,let news=self.news,!news.isActive else{return false}
+            news.activate(options:[])
+            return true
+        }
         panel.backgroundColor = .clear;panel.isOpaque=false
         panel.isReleasedWhenClosed=false
-        panel.collectionBehavior=[.fullScreenAuxiliary,.moveToActiveSpace]
+        panel.collectionBehavior=[.fullScreenAuxiliary]
     }
     func applicationDidFinishLaunching(_ notification:Notification){
         if readyWorkspace {
@@ -268,6 +283,12 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         n.activate(options:[]);tick()
     }
     func clear(){
+        if let w=observedWindow,let saved=reader?.position,!identity.isEmpty,!layoutStamp.isEmpty {
+            bookmarks.removeAll{CFEqual(w,$0.window) && $0.article==identity}
+            bookmarks.append((w,identity,saved))
+            if bookmarks.count>12 {bookmarks.removeFirst()}
+        }
+        parked=false;restorePosition=nil;inferred.removeAll()
         if let observer=geometryObserver {
             CFRunLoopRemoveSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(observer),.commonModes)
         }
@@ -287,6 +308,36 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     func focusedWindow()->Element? {
         guard running,news.isActive,let obj=attr(ax,"AXFocusedWindow"),CFGetTypeID(obj)==AXUIElementGetTypeID() else{return nil}
         return (obj as! Element)
+    }
+    // Keep the translation directly above its News window, not above the
+    // foreground app. Hide on minimize, Space changes or ambiguous ownership.
+    private func parkReader(){
+        guard panel.isVisible else{return}
+        if parked && -lastBackgroundCheck.timeIntervalSinceNow<0.5 {return}
+        lastBackgroundCheck=Date()
+        if panel.level != .normal {panel.level = .normal}
+        guard let w=observedWindow,let prior,!news.isHidden,
+              attr(w,"AXTitle") as? String==prior.title,
+              attr(w,"AXMinimized") as? Bool != true,
+              frame(w)==prior.window,
+              let windows=CGWindowListCopyWindowInfo(.optionOnScreenOnly,kCGNullWindowID) as? [[String:Any]] else{
+            panel.orderOut(nil);return
+        }
+        let normal=windows.filter{($0["kCGWindowLayer"] as? Int)==0}
+        let matches=normal.indices.filter{i in
+            let row=normal[i]
+            guard row["kCGWindowOwnerPID"] as? pid_t==news.processIdentifier,
+                  let box=row["kCGWindowBounds"] as? [String:CGFloat] else{return false}
+            return box["X"]==prior.window.minX && box["Y"]==prior.window.minY &&
+                   box["Width"]==prior.window.width && box["Height"]==prior.window.height
+        }
+        guard matches.count==1,let index=matches.first,let target=normal[index]["kCGWindowNumber"] as? Int else{
+            panel.orderOut(nil);return
+        }
+        if !parked || index==0 || normal[index-1]["kCGWindowNumber"] as? Int != panel.windowNumber {
+            panel.order(.above,relativeTo:target)
+        }
+        parked=true
     }
     private func trackWindow(){
         guard let w=focusedWindow() else{return}
@@ -348,7 +399,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     func open(_ a:Article){
         clear()
         identity=a.id;prior=a
+        inferred=Article.inferredKinds(a.lines)
         let r=Reader(a),backend=NewsEngine(a,service:home.provider.namespace)
+        r.page.inferred=inferred
         reader=r;engine=backend
         applyPreferences()
         r.onPause={ [weak self] in self?.pause() }
@@ -387,6 +440,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         panel.setFrame(a.overlay,display:false);panel.contentView=r
         lastBox=a.window
         trackWindow()
+        if let w=observedWindow {
+            restorePosition=bookmarks.last(where:{$0.article==a.id && CFEqual(w,$0.window)})?.position
+        }
         let nodes=a.pieces()
         let visible=nodes.filter{$0.id>=0 && $0.box.maxY>a.sourceTop && $0.box.minY<a.window.maxY}
         firstVisible=visible.map{$0.id}.min() ?? 0
@@ -408,7 +464,8 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         Task { @MainActor in
             defer{if self.revision==version{self.scanning=false}}
             if let move {
-                guard self.revision==version,let now=self.current(a.id),AXUIElementPerformAction(now.area,move as CFString) == .success else{return}
+                guard self.revision==version,let r=self.reader,!r.page.reflowText,!r.showingToolbar,
+                      let now=self.current(a.id),AXUIElementPerformAction(now.area,move as CFString) == .success else{return}
                 try? await Task.sleep(nanoseconds:580_000_000)
             }
             guard let now=self.current(a.id),self.revision==version else{return}
@@ -419,7 +476,8 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             if move != nil && before==pieces.filter({$0.id>=0}).map({Int($0.box.minY)}) {self.endReached=true}
             r.page.ingest(check,r.page.reflowText ? nil:shot)
             self.layoutStamp=check.id
-            r.reflow(go:initial && self.firstVisible>0 ? self.firstVisible:nil)
+            r.reflow(go:initial && self.firstVisible>0 ? self.firstVisible:nil,restore:self.restorePosition)
+            self.restorePosition=nil
             self.lastMove=Date()
             logState("LAYOUT",check.id.prefix(7),"seen",r.page.pieces.keys.filter{$0>=0}.count,"native",r.page.pictures.keys.sorted(),"visible",r.visible,"capture",shot != nil)
         }
@@ -432,7 +490,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let authorized=resendIDs.union(previousMisses).intersection(ids)
         let prior=first>0 ? r.page.zh[first-1]:""
         let headings=Dictionary(uniqueKeysWithValues:r.page.zh.prefix(6).enumerated().map{($0.offset,$0.element)})
-        let kinds=r.page.kinds
+        let kinds=inferred.merging(r.page.kinds){_,actual in actual}
         Task { @MainActor in
             defer{
                 self.lanes.finish(lane)
@@ -527,7 +585,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         }
         guard running,let news=news else{return}
         if news.isTerminated {clear();pause();return}
-        guard running,news.isActive else{if panel.isVisible {panel.orderOut(nil)};return}
+        guard news.isActive else{parkReader();return}
         if let observedWindow,let focused=focusedWindow(),!CFEqual(focused,observedWindow){
             clear();candidate="";stable=0
         }
@@ -556,7 +614,11 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         fit(a,r)
         if resized {lastBox=a.window;lastResize=Date();layoutStamp="";lastMove=Date();endReached=false}
         if layoutStamp.isEmpty && !scanning && -lastMove.timeIntervalSinceNow>0.45 {capture(a);return}
-        if !panel.isVisible && !layoutStamp.isEmpty {panel.makeKeyAndOrderFront(nil)}
+        if (!panel.isVisible || parked || panel.level != .floating) && !layoutStamp.isEmpty {
+            parked=false
+            panel.level = .floating
+            panel.orderFrontRegardless()
+        }
         let page=r.page,total=page.source.count,ready=page.zh.filter{!$0.isEmpty}.count
         if !fetching {
             for i in r.visible where page.zh[i].isEmpty {
@@ -565,21 +627,26 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         }
         let visible=r.visible
         if !layoutStamp.isEmpty && panel.isVisible {readingQueue.observe(visible,translations:page.zh)}
-        let lo=visible.first ?? 0,hi=min(total-1,max(visible.last ?? 0,lo)+1)
-        let near=Set(lo...min(total-1,hi+NewsEngine.maxBlocks-1))
-        let eligible=Set((home.provider.local ? Set(page.pieces.keys):near.union(resendIDs).union(previousMisses).union(readingQueue.waiting)).filter{
-            page.zh.indices.contains($0) && page.pieces[$0] != nil && page.zh[$0].isEmpty
-        })
+        let lo=visible.first ?? 0,hi=visible.last ?? lo
+        let viewport=lo...hi
+        let horizon=ReadingQueue.horizon(lines:page.source,viewport:viewport,automatic:home.prefetch)
+        let scope=Set(horizon).union(resendIDs).union(readingQueue.waiting)
+        let missing=scope.filter{page.zh.indices.contains($0) && page.zh[$0].isEmpty}
+        let eligible=missing.filter{page.source[$0].utf16.count<=NewsEngine.maxUnits}
         let photoOnly=visible.isEmpty && r.scroll.contentView.bounds.minY<70
         let pos=r.scroll.contentView.bounds.minY
         if abs(lastScroll-pos)>3 {endReached=false;lastScroll=pos}
-        if !r.showingToolbar && !scanning && !endReached && -lastMove.timeIntervalSinceNow>0.7 && !topVisited && pos<4 && !layoutStamp.isEmpty && a.logo.height>0 && (!page.reflowText || page.pieces[0]==nil) {
+        // Never move the underlying News window to fetch text. Only original
+        // layout needs native page turns to collect visible visual fragments.
+        let canTurn = !page.reflowText && !r.showingToolbar && !scanning && !endReached &&
+            !layoutStamp.isEmpty && -lastMove.timeIntervalSinceNow>0.7 && page.nativeRange != nil
+        if canTurn && !topVisited && pos<4 && a.logo.height>0 {
             capture(a,move:"AXScrollUpByPage")
-        } else if !r.showingToolbar && !scanning && !endReached && !photoOnly && -lastMove.timeIntervalSinceNow>0.7 {
-            let need=visible.filter{page.reflowText ? page.pieces[$0]==nil:page.pictures[$0]==nil}
-            if let i=need.first,lo<firstVisible,(page.pieces[i]?.box.maxY ?? -.infinity)<a.sourceTop {
+        } else if canTurn && !photoOnly {
+            let need=visible.filter{page.needsNativePage($0)}
+            if let i=need.first,i<(page.nativeRange?.lowerBound ?? 0) || (lo<firstVisible && (page.pieces[i]?.box.maxY ?? .infinity)<a.sourceTop) {
                 capture(a,move:"AXScrollUpByPage")
-            } else if let i=need.last, page.pieces[i]==nil || (page.pieces[i]?.box.maxY ?? 0)>a.window.maxY-12 {
+            } else if let i=need.last, i>(page.nativeRange?.upperBound ?? total) || (page.pieces[i]?.box.maxY ?? 0)>a.window.maxY-12 {
                 capture(a,move:"AXScrollDownByPage")
             }
         }
@@ -589,24 +656,27 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             return
         }
         #endif
-        let resend=resendIDs.union(previousMisses).intersection(eligible)
-        let candidates=resend.isEmpty ? eligible.subtracting(protectedIDs):resend
-        let next=resend.min() ?? readingQueue.next(in:candidates,near:lo...hi,local:home.provider.local)
+        let manual=resendIDs.intersection(eligible)
+        let available=eligible.subtracting(protectedIDs)
+        let next=manual.min() ?? readingQueue.next(in:available,near:viewport,prefetch:home.prefetch)
         let limited = !home.provider.local && batchCount>=60
         let options=home.provider.options
         let wait=max(retryAt,lanes.lastSent(home.provider.namespace).addingTimeInterval(60.0/Double(max(1,options.rpm)))).timeIntervalSinceNow
         let throttle = !home.provider.local && wait>0
         if !layoutStamp.isEmpty && !fetching && lastError.isEmpty && !limited && !throttle && serverFailure==nil,let i=next {
-            let cap=home.provider.local ? 8:min(batchCap,resend.isEmpty ? 8:2,max(1,options.batch))
-            let ids=Array(NewsEngine.plan(start:i,lines:page.source,eligible:candidates,kinds:page.kinds).prefix(cap))
+            let resend=resendIDs.union(previousMisses)
+            let retrying=resend.contains(i)
+            let candidates=retrying ? resend.intersection(eligible):available.subtracting(resend)
+            let cap=home.provider.local ? 8:min(batchCap,retrying ? 2:8,max(1,options.batch))
+            let kinds=inferred.merging(page.kinds){_,actual in actual}
+            let ids=Array(NewsEngine.plan(start:i,lines:page.source,eligible:candidates,kinds:kinds).prefix(cap))
             if ids.isEmpty {lastError="当前段落超过 3,200 字符，已暂停"}
             else {request(ids,a,r,backend)}
         }
         if limited && !fetching {lastError="已达到本次会话的请求上限"}
-        let notLoaded = !scanning && !fetching && endReached && visible.contains(where:{page.pieces[$0]==nil})
-        if notLoaded && lastError.isEmpty {lastError="部分段落尚未在 News 加载"}
-        else if !notLoaded && lastError=="部分段落尚未在 News 加载" {lastError=""}
-        let state=serverFailure?.localizedDescription ?? (lastError.isEmpty ? (fetching ? "翻译中" : scanning ? "读取版式" : ready==total ? "全文已译":"随滚动翻译") : lastError)
+        let idle=ready==total ? "全文已译":missing.count>eligible.count ? "已跳过超长段落":home.prefetch ? "已提前翻译":"随滚动翻译"
+        let progress=fetching ? (visible.contains(where:{page.zh[$0].isEmpty}) ? "翻译中":"提前翻译中"):scanning ? "读取版式":idle
+        let state=serverFailure?.localizedDescription ?? (lastError.isEmpty ? progress:lastError)
         let showService=serverFailure != nil
         if r.service.isHidden==showService {r.service.isHidden = !showService;r.needsLayout=true}
         let pending = !protectedIDs.isEmpty && lastError.isEmpty

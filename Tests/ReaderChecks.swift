@@ -17,11 +17,30 @@ import Foundation
         var translations=Array(repeating:"",count:34)
         queue.observe([26,27,28],translations:translations)
         queue.observe([31,32,33],translations:translations)
-        precondition(queue.next(in:Set(26...33),near:31...33,local:false)==31)
+        precondition(queue.next(in:Set(26...33),near:31...33,prefetch:true)==31)
         for i in 31...33 {translations[i]="已译"}
         queue.observe([31,32,33],translations:translations)
-        precondition(queue.next(in:Set(26...30),near:31...33,local:false)==26)
-        precondition(queue.next(in:[29,30],near:31...33,local:false)==nil)
+        precondition(queue.next(in:Set(26...30),near:31...33,prefetch:true)==26)
+        precondition(queue.next(in:[29,30],near:31...33,prefetch:false)==nil)
+        let news=Array(repeating:String(repeating:"a",count:400),count:40)
+        let horizon=ReadingQueue.horizon(lines:news,viewport:0...2,automatic:true)
+        precondition(horizon==0...39)
+        var missing=Set(horizon)
+        let schedule=ReadingQueue()
+        while let i=schedule.next(in:missing,near:0...2,prefetch:true){
+            let batch=NewsEngine.plan(start:i,lines:news,eligible:missing,kinds:Article.inferredKinds(news))
+            precondition(!batch.isEmpty)
+            if missing.count==40 {precondition(batch==[0])}
+            missing.subtract(batch)
+        }
+        precondition(missing.isEmpty)
+        let feature=news+news
+        precondition(ReadingQueue.horizon(lines:feature,viewport:0...2,automatic:true)==0...18)
+        precondition(ReadingQueue.horizon(lines:feature,viewport:34...37,automatic:true)==34...53)
+        precondition(ReadingQueue.horizon(lines:news,viewport:2...4,automatic:false)==2...4)
+        precondition(ReadingQueue.horizon(lines:Array(repeating:"a",count:200),viewport:2...4,automatic:true)==2...36)
+        precondition(ReadingQueue.horizon(lines:feature,viewport:78...79,automatic:true)==78...79)
+        precondition(Article.readingLines(news+["Our Standards: The Thomson Reuters Trust Principles.","Visit our website"])==news)
         let credit="BY EDITOR\u{2028}Updated today"
         let promo="A\nNews with no agenda\nGet the AP News app for free\nFollow on Apple News\nB\nEmail Newsletters\nDirect To Your Inbox\nGet the latest breaking news now\n+\nC"
         precondition(Article.cleaned(promo)==["A","B","C"])

@@ -1,17 +1,33 @@
 import Foundation
 import Darwin
 
-// Remember blocks that actually entered the viewport while another batch
-// was running. Never infer a reading range from a scrollbar jump.
+// New visible blocks take priority over backfill and speculative work.
 struct ReadingQueue {
     private(set) var waiting=Set<Int>()
     mutating func observe(_ visible:[Int],translations:[String]){
         waiting.formUnion(visible)
         waiting=waiting.filter{translations.indices.contains($0) && translations[$0].isEmpty}
     }
-    func next(in candidates:Set<Int>,near:ClosedRange<Int>,local:Bool)->Int? {
-        if let visible=candidates.filter({near.contains($0)}).min() {return visible}
-        return local ? candidates.min():waiting.intersection(candidates).min()
+    static let shortLimit=18_000
+    static let aheadLimit=6_400
+    static func horizon(lines:[String],viewport:ClosedRange<Int>,automatic:Bool)->ClosedRange<Int> {
+        guard automatic else{return viewport}
+        if lines.count<=80 && lines.reduce(0,{$0+$1.utf16.count})<=shortLimit {
+            return 0...(lines.count-1)
+        }
+        var last=viewport.upperBound,remaining=aheadLimit
+        while last+1<lines.count && last-viewport.upperBound<32 {
+            let cost=lines[last+1].utf16.count
+            if cost>remaining {break}
+            remaining-=cost;last+=1
+        }
+        return viewport.lowerBound...last
+    }
+    func next(in candidates:Set<Int>,near:ClosedRange<Int>,prefetch:Bool)->Int? {
+        if let visible=near.first(where:candidates.contains) {return visible}
+        if let visited=waiting.intersection(candidates).min() {return visited}
+        guard prefetch else{return nil}
+        return candidates.filter{$0>near.upperBound}.min() ?? candidates.min()
     }
 }
 

@@ -35,6 +35,10 @@ private struct ReadingOptions:View {
                 Stepper("中文正文　\(model.size) pt",value:$model.size,in:15...26)
                 Toggle("宽松行距",isOn:$model.spacious)
             }
+            Section("翻译进度") {
+                Toggle("提前翻译",isOn:$model.prefetch)
+                Text("短文译完全文，长文提前数屏。自定义服务按量计费。").font(.caption).foregroundStyle(.secondary)
+            }
             Section("重排阅读") {
                 Stepper("最大栏宽　\(model.columnWidth) pt",value:$model.columnWidth,in:460...800,step:20)
                 Stepper("英文正文　\(model.englishSize) pt",value:$model.englishSize,in:14...26)
