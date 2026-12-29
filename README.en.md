@@ -8,6 +8,8 @@ This is an independent project, not affiliated with Apple. You need access to Ap
 
 ## Build and start
 
+[Download 1.4.0 Beta 1 source](https://github.com/poGALXYAoq/AppleNewsCN/archive/refs/tags/v1.4.0-beta.1.zip) · [Release notes](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1). This is a source release. No notarized binary is included.
+
 Use macOS 26 or later, with Xcode or Command Line Tools providing Swift and the macOS 26 SDK. Double-click `Mac/Install.command` to build, install and launch, or run the following in the source directory:
 
 ```sh

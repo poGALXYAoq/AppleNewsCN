@@ -2,11 +2,15 @@
 
 简体中文 · [English](README.en.md) · [隐私说明](PRIVACY.md) · [更新记录](CHANGELOG.md) · [MIT](LICENSE)
 
+[![macOS checks](https://github.com/poGALXYAoq/AppleNewsCN/actions/workflows/check.yml/badge.svg)](https://github.com/poGALXYAoq/AppleNewsCN/actions/workflows/check.yml)
+
 macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧翻译，英语 → 简体中文，无需账号或 API 密钥。可改用兼容 OpenAI 的本地模型或云服务。
 
 适用于 macOS 26+ 和可正常打开英文原生文章的 Apple News。需自行具备文章访问权限。项目与 Apple 无隶属关系。
 
 ## 快速开始
+
+**[下载 1.4.0 Beta 1 源码](https://github.com/poGALXYAoq/AppleNewsCN/archive/refs/tags/v1.4.0-beta.1.zip)** · [版本说明](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1)。首个公开测试版提供源码，需要本机编译；没有附带经过 Apple 公证的二进制安装包。
 
 1. 从源码安装：准备带 macOS 26 SDK 的 Xcode 或 Command Line Tools，双击 `Mac/Install.command` 编译、安装并启动，或在项目目录运行 `./Mac/build.command --install`。已有构建好的应用包则可直接复制到用户的「应用程序」目录。
 2. 打开 `~/Applications/AppleNewsCN.app`。点击菜单栏「译」，按提示授权辅助功能。录屏仅用于原刊版式，可跳过。
@@ -81,4 +85,4 @@ macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧�
 
 ## 反馈问题
 
-请提供 macOS 与应用版本、刊物、阅读模式、复现步骤和预期结果。截图先遮盖私人信息。历史报告中的 `Previews/` 图片仅保存在测试机。请勿提交文章全文、密钥或本地缓存。
+请在 [GitHub Issues](https://github.com/poGALXYAoq/AppleNewsCN/issues/new/choose) 提供 macOS 与应用版本、刊物、阅读模式、复现步骤和预期结果。截图先遮盖私人信息。历史报告中的 `Previews/` 图片仅保存在测试机。请勿提交文章全文、密钥或本地缓存。
