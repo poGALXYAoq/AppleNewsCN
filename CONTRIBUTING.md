@@ -1,6 +1,6 @@
 # 开发与验收
 
-使用 macOS 26 或以上、带 macOS 26 SDK 的 Swift 工具链和 Python 3。常规 PR 请运行：
+使用 Apple Silicon Mac、macOS 26 或以上、带 macOS 26 SDK 的 Swift 工具链和 Python 3。常规 PR 请运行：
 
 ```sh
 zsh Tests/check.zsh

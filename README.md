@@ -6,13 +6,15 @@
 
 macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧翻译，英语 → 简体中文，无需账号或 API 密钥。可改用兼容 OpenAI 的本地模型或云服务。
 
-适用于 macOS 26+ 和可正常打开英文原生文章的 Apple News。需自行具备文章访问权限。项目与 Apple 无隶属关系。
+**仅支持 Apple Silicon（M1 或更新）和 macOS 26.0 及以上**。需要可正常打开英文原生文章的 Apple News 及相应文章访问权限。项目与 Apple 无隶属关系。
+
+兼容性：macOS 26 上有 arm64 自动构建、测试和应用启动检查，macOS 27 上做过本机阅读测试。按近年系统更新节奏，暂估可维护 macOS 26 兼容性至 2028 年秋，届时根据 Apple News 和 SDK 变化重新评估。这是项目规划估计，不是 Apple 的支持期限或未来版本保证。
 
 ## 快速开始
 
-**[下载安装包 · 1.4.0 Beta 1（DMG）](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.1/AppleNewsCN-1.4.0-beta.1-universal.dmg)** · [版本说明与 SHA-256](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1) · [下载源码](https://github.com/poGALXYAoq/AppleNewsCN/archive/refs/tags/v1.4.0-beta.1.zip)
+**[下载安装包 · 1.4.0 Beta 1（Apple Silicon DMG）](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.1/AppleNewsCN-1.4.0-beta.1-arm64.dmg)** · [版本说明与 SHA-256](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1) · [下载源码](https://github.com/poGALXYAoq/AppleNewsCN/archive/refs/tags/v1.4.0-beta.1.zip)
 
-1. 打开 DMG，把 AppleNewsCN 拖入「应用程序」，推出磁盘映像后从「应用程序」启动。通用版包含 Apple Silicon 和 Intel 架构，无需安装开发工具。已有旧版时先退出，再替换原位置的应用，避免同时保留两份。
+1. 打开 DMG，把 AppleNewsCN 拖入「应用程序」，推出磁盘映像后从「应用程序」启动，无需安装开发工具。已有旧版时先退出，再替换原位置的应用，避免同时保留两份。
 2. 本测试版使用临时签名，未经 Apple 公证。若首次启动提示无法验证开发者，确认下载来源和校验值后，按 [Apple 官方说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac) 前往「系统设置 → 隐私与安全性」为此应用选择「仍要打开」。启动后点击菜单栏「译」，按提示授权辅助功能。录屏仅用于原刊版式，可跳过。
 3. 在 Apple News 打开英文文章，从「译」开启翻译。缺少语言包时，在「翻译服务」中点「检查并准备语言包」，按系统提示下载。可点「测试翻译」验证。每次冷启动默认暂停，再次打开应用可唤出设置。
 4. 在菜单栏切换双语或纯中文，选择「重排阅读」或「原刊版式」。仅跟随当前聚焦的一个 News 窗口。
