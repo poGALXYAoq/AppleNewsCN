@@ -1,6 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 cd "${0:A:h:h}"
+[[ $(uname -m) == arm64 ]] || { echo 'AppleNewsCN 需要 Apple Silicon 和原生 arm64 终端。'; exit 1; }
 if (( ${$(sw_vers -productVersion)%%.*} < 26 )); then
   echo "AppleNewsCN 需要 macOS 26 或更新版本。"
   exit 1

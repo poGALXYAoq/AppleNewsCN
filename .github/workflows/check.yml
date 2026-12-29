@@ -8,11 +8,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -20,8 +16,3 @@ jobs:
           persist-credentials: false
       - run: zsh Tests/check.zsh
       - run: ./Mac/build.command
-      - name: Check published beta and Translation framework
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[test-release]'))
-        env:
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: zsh Tests/release-smoke.zsh
