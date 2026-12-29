@@ -4,7 +4,7 @@ Read Apple News with **Simplified Chinese below each English paragraph** or in *
 
 **[Download for Mac (DMG)](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.6/AppleNewsCN-1.4.0-beta.6-arm64.dmg)** · Apple Silicon (M1 or newer) · macOS 26+ · [简体中文](README.md)
 
-![AppleNewsCN preview: an illustrated bilingual story about an Alpine night train in Apple News](docs/apple-news.jpg)
+![AppleNewsCN preview: a bilingual article in Apple News with the glass settings panel floating on the right](docs/apple-news.jpg)
 
 ## Start reading
 

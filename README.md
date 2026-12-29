@@ -4,7 +4,7 @@
 
 **[下载 Mac 版（DMG）](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.6/AppleNewsCN-1.4.0-beta.6-arm64.dmg)** · Apple Silicon（M1 及更新机型）· macOS 26+ · [English](README.en.md)
 
-![AppleNewsCN 阅读示意：在 Apple News 里看阿尔卑斯夜车的配图与中英对照文章](docs/apple-news.jpg)
+![AppleNewsCN 阅读示意：Apple News 中的双语图文与右侧悬浮的玻璃设置面板](docs/apple-news.jpg)
 
 ## 开始阅读
 
