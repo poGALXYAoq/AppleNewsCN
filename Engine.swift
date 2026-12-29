@@ -32,6 +32,8 @@ struct NewsEngine {
             guard eligible.contains(i),batch.count<maxBlocks else{break}
             let n=lines[i].utf16.count
             guard count+n<=maxUnits else{break}
+            // Return a screenful sooner, keeping short credits with their paragraph.
+            if start>0 && count>=1100 && count+n>1900 && n>160 {break}
             batch.append(i);count+=n
             // Keep the first substantial paragraph with its headline and credits.
             if start==0 && (count>=900 || (kinds[i]=="正文" && n>=240)){break}
@@ -56,7 +58,7 @@ struct NewsEngine {
         let blocks:[[String:Any]]=ids.map{["id":$0,"role":kinds[$0] ?? "正文","source":lines[$0]]}
         var context:[String:String]=["title":String(title.prefix(220)),
           "previous":Self.neighbor(lines:lines,kinds:kinds,from:first-1,step:-1,limit:1800),
-          "previousTranslation":String(previous.suffix(110)),
+          "previousTranslation":String(previous.suffix(260)),
           "next":Self.neighbor(lines:lines,kinds:kinds,from:last+1,step:1,limit:1500)]
         let anchors=(0..<min(first,6)).compactMap { i -> String? in
             guard kinds[i]=="标题" || kinds[i]=="副题",let zh=headings[i],!zh.isEmpty else{return nil}

@@ -7,6 +7,8 @@ final class Sheet:NSView {
     var anchors=[CGFloat]()
     var paints=[(CGRect,()->Void)]()
     var chinese=false
+    var bodySize:CGFloat=19
+    var spacious=false
     var pictures=[Int:NSImage]()
     var strips=[Int:[(CGRect,NSImage)]]()
     var coverage=[Int:CGFloat]()
@@ -121,7 +123,7 @@ final class Sheet:NSView {
             let centered=quote || (base<600 && i<6 && source[i].count<180)
             let align:NSTextAlignment=centered ? .center:.left
             column=min(width-44,max(200,p?.box.width ?? base))
-            let size:CGFloat=heading ? min(38,max(24,(p?.line ?? 32)*0.68)):caption ? 15:kind=="副题" ? 21:19
+            let size:CGFloat=heading ? min(38,max(24,(p?.line ?? 32)*0.68)):caption ? 15:kind=="副题" ? 21:bodySize
             if !chinese {
                 if let pic=pictures[i]{image(pic)}
                 else {text(source[i],heading ? size+6:caption ? 14:21,heading ? .bold:.regular,align,0.97,heading ? size+13:caption ? 19:27,true)}
@@ -131,7 +133,7 @@ final class Sheet:NSView {
                 text("···",15,.medium,align,0.78,23)
             }else{
                 let weight:NSFont.Weight=heading || kind=="副题" ? .semibold:.medium
-                text(zh[i],size,weight,align,1,ceil(size*(heading ? 1.44:1.58)))
+                text(zh[i],size,weight,align,1,ceil(size*(heading ? 1.44:spacious ? 1.85:1.58)))
             }
             y+=max(10,gaps[i+1] ?? 22)
         }
@@ -147,6 +149,8 @@ final class Reader:NSView {
     let status=NSTextField(labelWithString:"正在读取文章…")
     let retry=NSButton(title:"重试",target:nil,action:nil)
     var onRetry:(()->Void)?
+    var onPause:(()->Void)?
+    var onMode:((Bool)->Void)?
     override var isFlipped:Bool {true}
     init(_ a:Article){
         page=Sheet(a)
@@ -167,9 +171,9 @@ final class Reader:NSView {
         for control in [mode,closeButton,status,retry] as [NSView]{addSubview(control)}
     }
     required init?(coder:NSCoder){fatalError()}
-    @objc func quit(){NSApp.terminate(nil)}
+    @objc func quit(){onPause?()}
     @objc func resume(){onRetry?()}
-    @objc func toggle(){page.chinese=mode.selectedSegment==1;reflow()}
+    @objc func toggle(){onMode?(mode.selectedSegment==1)}
     var visible:[Int] {
         let view=scroll.contentView.bounds
         return page.anchors.indices.filter { i in

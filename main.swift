@@ -4,7 +4,7 @@ import Darwin
 
 final class Panel:NSPanel {
     override var canBecomeKey:Bool {true}
-    override func cancelOperation(_ sender:Any?){NSApp.terminate(nil)}
+    override func cancelOperation(_ sender:Any?){(contentView as? Reader)?.onPause?()}
 }
 func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(separator:" "));fflush(stdout)}
 
@@ -12,8 +12,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     var news:NSRunningApplication!
     var ax:Element!
     var home:Welcome=Welcome()
-    lazy var control=homeWindow(home)
-    var actions=[NSMenuItem]()
+    lazy var control=homePopover(home)
     var readyWorkspace=false
     var lastCheck=Date.distantPast
     var packaged:Bool {Bundle.main.bundleIdentifier=="local.applenewscn.reader"}
@@ -31,7 +30,6 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     var endReached=false
     var timers=[Any]()
     var menu:NSStatusItem!
-    var chinese=false
     var firstVisible=0
     var topVisited=false
     var lastScroll:CGFloat=0
@@ -45,43 +43,33 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     }
     func applicationDidFinishLaunching(_ notification:Notification){
         menu=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-        installMenus()
+        menu.button?.target=self
+        menu.button?.action=#selector(toggleHome)
+        home.apply={ [weak self] in self?.applyPreferences() }
         home.start={ [weak self] in self?.begin() }
         home.pause={ [weak self] in self?.pause() }
         home.showNews={ [weak self] in self?.launchNews(start:false) }
         home.check={ [weak self] in self?.refresh() }
         refresh()
-        timers.append(NSEvent.addLocalMonitorForEvents(matching:.keyDown){e in if e.keyCode==53 && self.panel.isVisible {NSApp.terminate(nil);return nil};return e} as Any)
+        timers.append(NSEvent.addLocalMonitorForEvents(matching:.keyDown){e in
+            if e.keyCode==53 && !self.control.isShown && self.panel.isVisible {self.pause();return nil}
+            return e
+        } as Any)
         timers.append(NSEvent.addGlobalMonitorForEvents(matching:.keyDown){[weak self] e in
-            if e.keyCode==53 && self?.news?.isActive==true && self?.panel.isVisible==true {NSApp.terminate(nil)}
+            if e.keyCode==53 && self?.news?.isActive==true && self?.panel.isVisible==true && self?.control.isShown==false {self?.pause()}
         } as Any)
         timers.append(Timer.scheduledTimer(withTimeInterval:0.23,repeats:true){[weak self] _ in MainActor.assumeIsolated{self?.tick()}})
         timers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.tick()}})
-        if packaged {showHome()} else {begin()}
+        if !packaged {begin()}
+        else if !home.trusted || !home.configured {showHome()}
     }
-    func installMenus(){
-        let main=NSMenu(),appItem=NSMenuItem(),appMenu=NSMenu()
-        main.addItem(appItem);appItem.submenu=appMenu
-        NSApp.mainMenu=main
-        let dropdown=NSMenu()
-        for list in [appMenu,dropdown]{
-            list.addItem(withTitle:"显示阅读控制台",action:#selector(showHome),keyEquivalent:"0").target=self
-            list.addItem(withTitle:"打开 Apple News",action:#selector(goNews),keyEquivalent:"o").target=self
-            list.addItem(.separator())
-            let toggle=list.addItem(withTitle:"开始翻译",action:#selector(togglePause(_:)),keyEquivalent:"t")
-            toggle.target=self;actions.append(toggle)
-            list.addItem(.separator())
-            list.addItem(withTitle:"退出 AppleNewsCN",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q").target=NSApp
-        }
-        let windows=NSMenu(title:"窗口")
-        let windowItem=main.addItem(withTitle:"窗口",action:nil,keyEquivalent:"")
-        windowItem.submenu=windows
-        windows.addItem(withTitle:"关闭控制台",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
-        windows.addItem(withTitle:"最小化",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
-        windows.addItem(withTitle:"显示阅读控制台",action:#selector(showHome),keyEquivalent:"0").target=self
-        NSApp.windowsMenu=windows
-        menu.menu=dropdown
-        menu.button?.toolTip="AppleNewsCN · 阅读控制台"
+    func applyPreferences(){
+        guard let r=reader else{return}
+        r.page.chinese=home.chinese
+        r.mode.selectedSegment=home.chinese ? 1:0
+        r.page.bodySize=CGFloat(home.size)
+        r.page.spacious=home.spacious
+        r.reflow()
     }
     func refresh(checkKey:Bool=true){
         lastCheck=Date()
@@ -91,22 +79,24 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         if !readyWorkspace {home.message="找不到项目目录。请在原项目位置重新安装应用以恢复本地配置。"}
         else if running && !home.trusted {pause()}
         home.active=running
-        menu.button?.title=running ? "译":"译 · 暂停"
-        actions.forEach{$0.title=running ? "暂停翻译":"开始翻译"}
+        menu.button?.title="译"
+        menu.button?.image=NSImage(systemSymbolName:running ? "play.fill":"pause",accessibilityDescription:running ? "翻译开启":"翻译暂停")
+        menu.button?.imagePosition = .imageTrailing
+        menu.button?.toolTip="AppleNewsCN · "+(running ? "翻译开启":"翻译暂停")
+    }
+    @objc func toggleHome(){
+        if control.isShown {control.performClose(nil)} else {showHome()}
     }
     @objc func showHome(){
         refresh()
-        if control.isMiniaturized {control.deminiaturize(nil)}
-        NSApp.activate(ignoringOtherApps:true)
-        control.makeKeyAndOrderFront(nil)
+        guard let button=menu.button,!control.isShown else{return}
+        control.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{
         showHome();return true
     }
-    @objc func togglePause(_ sender:NSMenuItem){if running {pause()} else {begin()}}
-    @objc func goNews(){launchNews(start:false)}
     func pause(){
-        running=false;panel.orderOut(nil);home.message="翻译已暂停。点开始翻译可继续阅读，按 ⌘Q 退出。"
+        running=false;panel.orderOut(nil);home.message=""
         refresh()
     }
     func begin(){
@@ -132,15 +122,13 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
                 clear();candidate="";news=n;ax=AXUIElementCreateApplication(n.processIdentifier)
                 AXUIElementSetMessagingTimeout(ax,0.18)
             }
-            home.message="在 News 中打开文章即可翻译。菜单栏「译」可暂停，按 Esc 退出。"
+            home.message="在 News 中打开文章即可翻译，按 Esc 暂停。"
             running=true;refresh()
         }
-        control.orderOut(nil)
-        if running, let w=(attr(ax,"AXWindows") as? [Element])?.first {AXUIElementPerformAction(w,"AXRaise" as CFString)}
+        control.performClose(nil)
         n.activate(options:[]);tick()
     }
     func clear(){
-        if let r=reader {chinese=r.page.chinese}
         panel.orderOut(nil);panel.contentView=nil;reader=nil;engine=nil;prior=nil
         revision+=1;identity="";scanning=false;lastError="";endReached=false;layoutStamp=""
     }
@@ -153,7 +141,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         identity=a.id;prior=a
         let r=Reader(a),backend=NewsEngine(a)
         reader=r;engine=backend
-        r.page.chinese=chinese;r.mode.selectedSegment=chinese ? 1:0
+        applyPreferences()
+        r.onPause={ [weak self] in self?.pause() }
+        r.onMode={ [weak self] in self?.home.chinese=$0 }
         r.onRetry={ [weak self] in self?.lastError="";self?.modelOK=false;self?.send=nil;self?.endReached=false }
         for i in a.lines.indices {if let cached=backend.cached(i){r.page.zh[i]=cached}}
         panel.setFrame(a.region,display:false);panel.contentView=r
@@ -223,9 +213,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         }
     }
     func tick(){
-        if control.isVisible && -lastCheck.timeIntervalSinceNow>1.4 {refresh(checkKey:false)}
+        if control.isShown && -lastCheck.timeIntervalSinceNow>1.4 {refresh(checkKey:false)}
         guard running,let news=news else{return}
-        if news.isTerminated {clear();pause();showHome();return}
+        if news.isTerminated {clear();pause();return}
         guard running,news.isActive else{if panel.isVisible {panel.orderOut(nil)};return}
         guard let a=Article.current(ax,prior:prior) else{
             if !identity.isEmpty {clear();logState("NO ARTICLE")}
@@ -284,7 +274,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
 }
 let application=NSApplication.shared
 let packaged=Bundle.main.bundleIdentifier=="local.applenewscn.reader"
-application.setActivationPolicy(packaged ? .regular:.accessory)
+application.setActivationPolicy(.accessory)
 umask(0o077)
 var valid=true
 if packaged {

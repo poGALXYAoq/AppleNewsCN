@@ -10,7 +10,7 @@ cp Mac/Info.plist "$app/Contents/Info.plist"
 swift Mac/Icon.swift "$stage/AppIcon.iconset"
 iconutil --convert icns "$stage/AppIcon.iconset" --output "$app/Contents/Resources/AppIcon.icns"
 cp "$stage/AppIcon.iconset/icon_512x512@2x.png" Previews/AppleNewsCN.png
-swiftc -swift-version 5 -D BUNDLE_APP -O -module-name AppleNewsCN AX.swift Terra.swift Engine.swift Article.swift Reader.swift Mac/Home.swift main.swift -o "$app/Contents/MacOS/AppleNewsCN"
+swiftc -target "$(uname -m)-apple-macosx26.0" -swift-version 5 -D BUNDLE_APP -O -module-name AppleNewsCN AX.swift Terra.swift Engine.swift Article.swift Reader.swift Mac/Home.swift main.swift -o "$app/Contents/MacOS/AppleNewsCN"
 codesign --force -s - --timestamp=none --options runtime "$app"
 codesign --verify --deep --strict "$app"
 if [[ "${1:-}" == "--install" ]];then

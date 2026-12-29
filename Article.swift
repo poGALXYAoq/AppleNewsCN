@@ -4,12 +4,25 @@ import ScreenCaptureKit
 struct Article {
     let id:String, title:String, raw:String, lines:[String]
     let area:Element, window:CGRect, region:CGRect, logo:CGRect
+    // News keeps soft line breaks inside one AXStaticText (e.g. AP bylines).
+    static let separators=CharacterSet.newlines.subtracting(CharacterSet(charactersIn:"\u{2028}"))
     static func cleaned(_ raw:String)->[String] {
         var result=[String]()
-        for line in paragraphs(raw) {
+        for line in raw.components(separatedBy:separators) {
             let v=line.trimmingCharacters(in:.whitespacesAndNewlines)
-            if ["read more","more stories","related stories","more from this publisher","you may also like","recommended for you"].contains(v.lowercased()) && result.count>4 {break}
-            if ["follow","follow us on apple news","subscribe","listen","share","save","advertisement","sign up"].contains(v.lowercased()) || v.isEmpty || v=="." {continue}
+            if v=="\u{fffc}" || v=="___" {continue}
+            if result.count>4 && (["read more","more stories","related stories","more from","more from this publisher","you may also like","recommended for you"].contains(v.lowercased()) || v.lowercased().hasPrefix("time is running out to make your year-end gift")) {break}
+            if ["follow","follow on apple news","follow us on apple news","subscribe","listen","share","save","advertisement","sign up"].contains(v.lowercased()) || v.isEmpty || v=="." {continue}
+            if v=="Get the AP News app for free",result.last=="News with no agenda" {
+                result.removeLast()
+                continue
+            }
+            if v=="+",result.count>=3,result[result.count-3]=="Email Newsletters",
+               result[result.count-2]=="Direct To Your Inbox",
+               result.last?.hasPrefix("Get the latest breaking news")==true {
+                result.removeLast(3)
+                continue
+            }
             result.append(v)
         }
         return result
@@ -59,7 +72,7 @@ struct Article {
     // Bind it to the object marker in reading order, never to its apparent screen neighbour.
     static func imageSlots(raw:String,lines:[String])->[Int] {
         var slots=[Int](),cursor=0,marker=false
-        for value in raw.components(separatedBy:.newlines) {
+        for value in raw.components(separatedBy:Self.separators) {
             let text=value.trimmingCharacters(in:.whitespacesAndNewlines)
             if text=="\u{fffc}" {marker=true;continue}
             if text.isEmpty {continue}

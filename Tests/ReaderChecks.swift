@@ -13,6 +13,12 @@ import Foundation
         precondition(NewsEngine.plan(start:0,lines:[String(repeating:"a",count:3200),"b"],eligible:[0,1])==[0])
         precondition(NewsEngine.plan(start:0,lines:[String(repeating:"a",count:3201)],eligible:[0]).isEmpty)
         let short=Array(repeating:"Hello.",count:12)
+        let credit="BY EDITOR\u{2028}Updated today"
+        let promo="A\nNews with no agenda\nGet the AP News app for free\nFollow on Apple News\nB\nEmail Newsletters\nDirect To Your Inbox\nGet the latest breaking news now\n+\nC"
+        precondition(Article.cleaned(promo)==["A","B","C"])
+        precondition(Article.cleaned("News\n\(credit)\nA\nB\n___\nC\nMORE FROM\nOther")==["News",credit,"A","B","C"])
+        let long=["Title",String(repeating:"a",count:1200),String(repeating:"b",count:910)]
+        precondition(NewsEngine.plan(start:1,lines:long,eligible:[1,2])==[1])
         precondition(NewsEngine.plan(start:0,lines:short,eligible:Set(short.indices))==Array(0..<8))
         let lead=Array(short.prefix(6))+[String(repeating:"a",count:287),"next"]
         precondition(NewsEngine.plan(start:0,lines:lead,eligible:Set(lead.indices),kinds:[6:"正文"])==Array(0...6))
