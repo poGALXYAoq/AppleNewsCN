@@ -57,6 +57,17 @@ import Cocoa
             _=try await other.translate([0,1],remote:true){fatalError("duplicate request")}
             fatalError("missing pending lock")
         } catch TerraError.pending {}
+        let fallback=NewsEngine(article,service:Provider().namespace)
+        let pending=other.unresolved([0,1])
+        precondition(pending==[0,1])
+        _=try await fallback.translate([0,1],remote:false){
+            [Terra.Row(id:0,zh:"城市"),Terra.Row(id:1,zh:"车站")]
+        }
+        precondition(other.unresolved([0,1])==pending && other.cached(0)==nil && fallback.cached(0)=="城市")
+        let multiline=#"{"translations":[{"id":0,"zh":"署名\n更新时间"}]}"#
+        let result=try Terra.decodeRows(multiline,[0],allowOriginal:["By Editor\u{2028}Updated today"])
+        precondition(result.first?.zh=="署名 更新时间")
+        precondition((try? Terra.decodeRows(multiline,[0],allowOriginal:["Single line"]))==nil)
         print("PASS provider routes, credentials, ID validation, cache isolation and retry policy")
     }
 }

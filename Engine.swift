@@ -24,6 +24,9 @@ struct NewsEngine {
         guard let data=try? Data(contentsOf:path(i)),let row=try? JSONDecoder().decode(Terra.Row.self,from:data),row.id==i,!row.zh.isEmpty else{return nil}
         return row.zh
     }
+    func unresolved(_ ids:[Int])->Set<Int> {
+        Set(ids.filter{FileManager.default.fileExists(atPath:path($0).appendingPathExtension("pending").path) && cached($0)==nil})
+    }
     static let maxBlocks=8, maxUnits=3200
     static func plan(start:Int,lines:[String],eligible:Set<Int>,kinds:[Int:String]=[:])->[Int] {
         guard lines.indices.contains(start) else{return []}
@@ -81,8 +84,9 @@ struct NewsEngine {
         for lock in locks {
             let fd=open(lock.path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0o600)
             if fd<0 {
+                let exists=errno==EEXIST
                 for u in acquired {try? FileManager.default.removeItem(at:u)}
-                throw TerraError.pending
+                throw exists ? TerraError.pending:TerraError.storage
             }
             close(fd);acquired.append(lock)
         }

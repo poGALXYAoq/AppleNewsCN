@@ -21,6 +21,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     let panel=Panel(contentRect:NSRect(x:0,y:0,width:900,height:800),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     var reader:Reader?
     var engine:NewsEngine?
+    var localBackup:NewsEngine?
+    var protectedIDs=Set<Int>()
+    var localOnly=false
     var prior:Article?
     var identity="",candidate="",lastError="",layoutStamp=""
     var stable=0
@@ -202,6 +205,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     }
     func clear(){
         panel.orderOut(nil);panel.contentView=nil;reader=nil;engine=nil;prior=nil
+        protectedIDs.removeAll();localBackup=nil;localOnly=false
         revision+=1;identity="";scanning=false;lastError="";endReached=false;layoutStamp=""
     }
     func current(_ id:String)->Article?{
@@ -217,7 +221,14 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         r.onPause={ [weak self] in self?.pause() }
         r.onMode={ [weak self] in self?.home.chinese=$0 }
         r.onRetry={ [weak self] in self?.lastError="";self?.endReached=false }
-        for i in a.lines.indices {if let cached=backend.cached(i){r.page.zh[i]=cached}}
+        if !home.provider.local {
+            localBackup=NewsEngine(a,service:Provider().namespace)
+            protectedIDs=backend.unresolved(Array(a.lines.indices))
+        }
+        for i in a.lines.indices {
+            if let cached=backend.cached(i) {r.page.zh[i]=cached}
+            else if protectedIDs.contains(i),let hit=localBackup?.cached(i) {r.page.zh[i]=hit}
+        }
         panel.setFrame(a.region,display:false);panel.contentView=r
         lastBox=a.window
         let nodes=a.pieces()
@@ -253,10 +264,11 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             logState("LAYOUT",check.id.prefix(7),"seen",r.page.pieces.keys.filter{$0>=0}.count,"native",r.page.pictures.keys.sorted(),"visible",r.visible,"capture",shot != nil)
         }
     }
-    func request(_ ids:[Int],_ a:Article,_ r:Reader,_ backend:NewsEngine){
+    func request(_ ids:[Int],_ a:Article,_ r:Reader,_ backend:NewsEngine,backup:Bool=false){
         guard !fetching,let first=ids.first else{return}
         fetching=true
         let version=revision
+        let provider=backup ? Provider():home.provider
         let prior=first>0 ? r.page.zh[first-1]:""
         let headings=Dictionary(uniqueKeysWithValues:r.page.zh.prefix(6).enumerated().map{($0.offset,$0.element)})
         let kinds=r.page.kinds
@@ -264,7 +276,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             defer{self.fetching=false}
             do {
                 guard version==self.revision,self.current(a.id) != nil else{return}
-                let provider=self.home.provider,secret=self.credential
+                let secret=self.credential
                 if !provider.local {self.batchCount+=1;self.lastRequest=Date()}
                 logState("REQUEST",a.id.prefix(7),ids)
                 let rows=try await backend.translate(ids,remote:!provider.local){
@@ -277,6 +289,20 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
                 r.reflow()
             }catch{
                 guard self.revision==version else{return}
+                if !provider.local {
+                    let locked=backend.unresolved(ids)
+                    if !locked.isEmpty {
+                        self.protectedIDs.formUnion(locked)
+                        // An existing lock affects only its own blocks. A fresh ambiguous
+                        // failure may indicate an outage: avoid further charges on this page.
+                        if (error as? TerraError) != .pending {self.localOnly=true}
+                        return
+                    }
+                }
+                if backup {
+                    self.lastError=(error as? RejectedRequest)?.reason ?? "本机补译失败，请检查系统翻译语言包"
+                    return
+                }
                 self.lastError=(error as? RejectedRequest)?.reason ?? (error as? TerraError)?.rawValue ?? (self.home.provider.local ? "系统翻译失败，请检查语言包":"网络或响应异常，已停止自动请求")
                 logState("STOP",self.lastError)
             }
@@ -312,7 +338,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let visible=r.visible
         let lo=visible.first ?? 0,hi=min(total-1,max(visible.last ?? 0,lo)+1)
         let near=Set(lo...min(total-1,hi+NewsEngine.maxBlocks-1))
-        let eligible=Set((home.provider.local ? Set(page.pieces.keys):near).filter{
+        let eligible=Set((home.provider.local ? Set(page.pieces.keys):near.union(protectedIDs)).filter{
             page.zh.indices.contains($0) && page.pieces[$0] != nil && page.zh[$0].isEmpty
         })
         let photoOnly=visible.isEmpty && r.scroll.contentView.bounds.minY<70
@@ -334,21 +360,26 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             return
         }
         #endif
-        let limited = !home.provider.local && batchCount>=60
-        let next=eligible.filter{lo...hi ~= $0}.min() ?? (home.provider.local ? eligible.min():nil)
+        let recover=localOnly ? eligible:protectedIDs.intersection(eligible)
+        let next=recover.min() ?? eligible.filter{lo...hi ~= $0}.min() ?? (home.provider.local ? eligible.min():nil)
+        let backup = !recover.isEmpty
+        let limited = !home.provider.local && !backup && batchCount>=60
         let options=home.provider.options
-        let throttle = !home.provider.local && -lastRequest.timeIntervalSinceNow < 60.0/Double(max(1,options.rpm))
+        let throttle = !home.provider.local && !backup && -lastRequest.timeIntervalSinceNow < 60.0/Double(max(1,options.rpm))
         if !layoutStamp.isEmpty && !fetching && lastError.isEmpty && !limited && !throttle,let i=next {
-            let ids=Array(NewsEngine.plan(start:i,lines:page.source,eligible:eligible,kinds:page.kinds).prefix(home.provider.local ? 8:max(1,options.batch)))
+            let candidates=backup ? recover:eligible.subtracting(protectedIDs)
+            let ids=Array(NewsEngine.plan(start:i,lines:page.source,eligible:candidates,kinds:page.kinds).prefix(home.provider.local || backup ? 8:max(1,options.batch)))
             if ids.isEmpty {lastError="当前段落超过 3,200 字符，已暂停"}
+            else if backup,let localBackup {request(ids,a,r,localBackup,backup:true)}
             else {request(ids,a,r,backend)}
         }
         if limited && !fetching {lastError="已达到本次会话的请求上限"}
         if !scanning && !fetching && endReached && !visible.isEmpty && visible.contains(where:{page.pieces[$0]==nil}) {lastError="部分段落尚未在 News 加载"}
         let state=lastError.isEmpty ? (fetching ? "翻译中" : scanning ? "读取版式" : ready==total ? "全文已译":"随滚动翻译") : lastError
         r.retry.isHidden=lastError.isEmpty || lastError==TerraError.pending.rawValue || limited
-        r.status.stringValue=String(home.provider.label.prefix(26))+"   ·   \(ready) / \(total)   ·   \(state)"+(!scanning && !page.hasCapture ? "   ·   文本模式":"")
-        r.status.toolTip=r.status.stringValue
+        let recovery=localOnly ? " · 接口异常，当前页改用本机翻译":protectedIDs.isEmpty ? "":" · \(protectedIDs.count) 块用本机补译"
+        r.status.stringValue=String(home.provider.label.prefix(26))+"   ·   \(ready) / \(total)   ·   \(state)"+recovery+(!scanning && !page.hasCapture ? "   ·   文本模式":"")
+        r.status.toolTip=r.status.stringValue+(recovery.isEmpty ? "":"。未确认的请求不会自动重发，补译单独缓存。")
     }
 }
 let application=NSApplication.shared

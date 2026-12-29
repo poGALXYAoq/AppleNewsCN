@@ -42,7 +42,7 @@ macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧�
 
 图片和屏幕内容仅在本机处理。架构及实测见 [REPORT.md](REPORT.md)。自定义接口每次启动最多尝试 60 批阅读请求，设置中的手动测试另计。系统翻译不使用此额度。
 
-安装版数据在 `~/Library/Application Support/AppleNewsCN/`。中文译文缓存在该目录的 `.local/news/`，按服务、地址、模型和文章隔离。网络结果不确定时保留 `.pending` 防止自动重扣；核对账单后才应手动处理对应锁。更换服务、清除缓存、从旧版本升级都可能引发重译。
+安装版数据在 `~/Library/Application Support/AppleNewsCN/`。中文译文缓存在该目录的 `.local/news/`，按服务、地址、模型和文章隔离。结果不确定时保留 `.pending`，不会自动重发。重开文章时，受影响的块使用 Apple 翻译补齐并单独缓存，其他块继续使用所选模型。若阅读期间又出现新的未决请求，本次打开的文章将暂时改为本机翻译，避免持续发送。缺少本机语言包时请到「翻译服务」准备语言包。更换服务、清除缓存、从旧版本升级都可能引发重译。
 
 从 1.1 升级：日常启动不依赖源码目录。要导入旧版 OpenAI Terra 配置，可退出应用后在原项目目录执行 `open ~/Applications/AppleNewsCN.app --args --import-terra "$PWD/.env.local"`。只在钥匙串没有该地址的密钥时导入，保留旧文件。请勿提交或分享密钥。
 
