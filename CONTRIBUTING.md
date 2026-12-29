@@ -1,5 +1,20 @@
 # 开发与验收
 
+## 从源码安装 / Build from source
+
+在 Apple Silicon Mac 上安装带 macOS 26 SDK 的 Xcode 或 Command Line Tools，双击 `Mac/Install.command` 即可编译、安装并启动。也可在项目目录运行：
+
+On an Apple Silicon Mac with Xcode or Command Line Tools and the macOS 26 SDK, double-click `Mac/Install.command` or run:
+
+```sh
+./Mac/build.command --install
+open ~/Applications/AppleNewsCN.app
+```
+
+升级前先退出旧版。默认使用临时签名；已有开发证书时可用 `CODE_SIGN_IDENTITY='Apple Development' ./Mac/build.command --install` 保持签名身份一致。若升级后系统显示已授权但应用不识别，请在系统设置中移除 AppleNewsCN 的旧记录，重新添加实际安装的版本。
+
+## 提交前检查
+
 使用 Apple Silicon Mac、macOS 26 或以上、带 macOS 26 SDK 的 Swift 工具链和 Python 3。常规 PR 请运行：
 
 ```sh

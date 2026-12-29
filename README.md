@@ -1,90 +1,31 @@
 # AppleNewsCN
 
-简体中文 · [English](README.en.md) · [隐私说明](PRIVACY.md) · [更新记录](CHANGELOG.md) · [MIT](LICENSE)
+在 Apple News 里读英文新闻，随时切换**中英对照**和**纯中文**。默认用 Mac 自带的翻译，无需 API 密钥。
 
-[![macOS checks](https://github.com/poGALXYAoq/AppleNewsCN/actions/workflows/check.yml/badge.svg)](https://github.com/poGALXYAoq/AppleNewsCN/actions/workflows/check.yml)
+**[下载 Mac 版（DMG）](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.1/AppleNewsCN-1.4.0-beta.1-arm64.dmg)** · Apple Silicon（M1 及更新机型）· macOS 26+ · [English](README.en.md)
 
-macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧翻译，英语 → 简体中文，无需账号或 API 密钥。可改用兼容 OpenAI 的本地模型或云服务。
+## 开始阅读
 
-**仅支持 Apple Silicon（M1 或更新）和 macOS 26.0 及以上**。需要可正常打开英文原生文章的 Apple News 及相应文章访问权限。项目与 Apple 无隶属关系。
+1. **安装**：打开下载的 DMG，把 AppleNewsCN 拖进「应用程序」，再从那里启动。
+2. **授权**：点击 Mac 屏幕顶部菜单栏的 **「译」→「去授权」**，在「辅助功能」里开启 AppleNewsCN。
+3. **翻译**：在 Apple News 打开一篇英文文章，点击 **「译」→「开始翻译」**。向下滚动继续阅读，按 `Esc` 暂停。
 
-兼容性：macOS 26 上有 arm64 自动构建、测试和应用启动检查，macOS 27 上做过本机阅读测试。按近年系统更新节奏，暂估可维护 macOS 26 兼容性至 2028 年秋，届时根据 Apple News 和 SDK 变化重新评估。这是项目规划估计，不是 Apple 的支持期限或未来版本保证。
+默认的「重排阅读」会让中英文对齐，**无需录屏权限**。想保留杂志图片和原文字形，可在「译」里切换到「原刊版式」并允许录屏。
 
-## 快速开始
+<details>
+<summary>首次打开时提示「无法验证开发者」？</summary>
 
-**[下载安装包 · 1.4.0 Beta 1（Apple Silicon DMG）](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.1/AppleNewsCN-1.4.0-beta.1-arm64.dmg)** · [版本说明与 SHA-256](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1) · [下载源码](https://github.com/poGALXYAoq/AppleNewsCN/archive/refs/tags/v1.4.0-beta.1.zip)
+当前测试版未经 Apple 公证。确认来自[项目发布页](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1)后，前往「系统设置 → 隐私与安全性」，找到 AppleNewsCN，点「仍要打开」。[Apple 官方说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)
 
-1. 打开 DMG，把 AppleNewsCN 拖入「应用程序」，推出磁盘映像后从「应用程序」启动，无需安装开发工具。已有旧版时先退出，再替换原位置的应用，避免同时保留两份。
-2. 本测试版使用临时签名，未经 Apple 公证。若首次启动提示无法验证开发者，确认下载来源和校验值后，按 [Apple 官方说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac) 前往「系统设置 → 隐私与安全性」为此应用选择「仍要打开」。启动后点击菜单栏「译」，按提示授权辅助功能。录屏仅用于原刊版式，可跳过。
-3. 在 Apple News 打开英文文章，从「译」开启翻译。缺少语言包时，在「翻译服务」中点「检查并准备语言包」，按系统提示下载。可点「测试翻译」验证。每次冷启动默认暂停，再次打开应用可唤出设置。
-4. 在菜单栏切换双语或纯中文，选择「重排阅读」或「原刊版式」。仅跟随当前聚焦的一个 News 窗口。
+</details>
 
-## 阅读与设置
+<details>
+<summary>打开文章后没看到译文？</summary>
 
-- **重排阅读**：适合对照翻译。中英文共用同一栏宽，实时换行，不截屏、不显示原刊配图。新用户默认使用此模式。首次安装没有 API 密钥也能使用 Apple 翻译。
-- **原刊版式**：适合图片、杂志和特色排版。英文与图片按 News 窗口的本机画面呈现，中文逐段插入。未授权录屏时使用文字重排。
-- **译 → 设置 → 阅读排版**：调整中英文正文字号、行距、英文衬线字体和重排栏宽。阅读偏好即时生效，切换版式不会改变翻译服务或清空缓存。
-- **用量与缓存**：查看本机累计的翻译块数、缓存复用、接口请求及服务商返回的 Token 用量；可重置统计或单独清理磁盘译文。
-- **状态诊断**：查看权限、News、语言包、应用目录、密钥和最近一次阅读异常。本机检查不会调用模型，联网验证请使用「翻译服务 → 测试翻译」。
+点「译 → 设置 → 状态诊断」检查权限和语言包。缺少语言包时，点「译 → 翻译服务 → 检查并准备语言包」。如果刚重启应用或唤醒 Mac，重新点「开始翻译」。
 
-- 顶部切换双语和纯中文，滚动阅读即可继续加载。数字表示已有译文的文本块数，包括图注与标题。省略号表示该段尚未就绪。
-- 阅读栏左上角的箭头返回 News 上一页，旁边的窗口图标可临时显示 News 原生工具栏（分享、收藏等），滚动正文时自动收起。也可直接用 News 侧栏切换文章。翻译层在列表、其他应用和暂停时隐藏。阅读层右上角关闭或按 Esc 暂停；完全退出请点「译」→「退出应用」。
-- 快速滚动时优先翻译当前视口，再补齐本次阅读中经过的已识别段落。暂停、失焦和切换后不再发起先前文章的新请求。已发送的请求可能完成并计费，结果只写入原文缓存。休眠后翻译暂停，唤醒时手动继续。
-- 需要辅助功能（部分系统显示为「设备控制和数据访问」）。适用于英文原生文章；动态推荐、嵌入网页、多栏和特殊富媒体可能无法完整识别。
+</details>
 
-## 选择翻译服务
+---
 
-点击「译 → 翻译服务」。打开设置不会清除翻译开关状态；阅读期间保存后会按新配置继续。选择 Apple 翻译、OpenAI、DeepSeek、OpenRouter、Ollama 或自定义兼容服务。每项分别保留最近一次保存的模型和设置。
-
-- **连接与模型**：选择协议，填写密钥。可用「获取模型」读取 `/models` 并搜索，接口不支持列举时直接输入模型 ID。列表不保证每个模型都能翻译，请用「测试翻译」确认。
-- **提示词与术语**：单段、多段翻译偏好可分别设置，支持 `{{from}}`、`{{to}}`。术语表每行一组 `原文 → 译文`。编号和响应结构由程序管理。
-- **请求设置**：控制邻文、单批段数、每分钟阅读请求上限、超时和可选温度。关闭邻文仍会发送选中的正文、翻译偏好和术语。修改译文相关参数可能触发重新翻译。
-
-交互设计参考沉浸式翻译的 [OpenAI 设置](https://immersivetranslate.com/zh-Hans/docs/services/openai/) 和 [AI Prompt 指南](https://immersivetranslate.com/zh-Hans/docs/prompts/)。
-
-| 选项 | 基础地址示例 | 要求 |
-|---|---|---|
-| 系统翻译（默认） | 无 | 英语和简体中文语言包；不自动转用云端 |
-| Chat Completions | `http://127.0.0.1:11434/v1` | 填写本机已安装的模型 ID，模型需能按要求返回 JSON |
-| Responses | `https://api.openai.com/v1` | 支持结构化输出的模型及对应 API 密钥 |
-
-地址填写到 API 根路径即可，程序自动追加 `/chat/completions` 或 `/responses`。远端仅允许 HTTPS，拒绝跳转；本机回环地址可使用 HTTP 和空密钥。密钥保存在用户登录钥匙串，按基础地址隔离；留空沿用，删除时请先选中对应地址。保存前可测试，测试仅发送固定例句。API 服务商的计费与数据政策各不相同。
-
-## 翻译策略
-
-连续短块合批翻译、逐块显示。每批最多 8 块、3200 个 UTF-16 单元。系统翻译优先处理视口附近的内容，再补齐已识别的其他段落。自定义模型按阅读位置发起请求，附带刊物、开头、前后最多 1800 和 1500 字符、前译末尾 260 字及已译标题。旧版对照见 [同文实测和成本](QUALITY.md)。
-
-中途换模型时按当前段落恢复阅读。每种翻译配置串行请求；旧模型已发出的请求可完成，新模型无需等待它，全部配置合计最多两批在途。快速切回时会等待同一配置尚未完成的请求，并读取它自己的缓存。变更提示词、术语、温度或上下文会隔离译文；只改限速、超时或批量则复用已有译文。每次启动的请求总上限不因切换模型重置。
-
-## 数据与费用
-
-图片和屏幕内容仅在本机处理。架构及实测见 [REPORT.md](REPORT.md)。自定义接口每次启动最多尝试 60 批阅读请求，设置中的手动测试另计。系统翻译不使用此额度。
-
-安装版数据在 `~/Library/Application Support/AppleNewsCN/`。中文译文缓存在该目录的 `.local/news/`，按服务、地址、模型和文章隔离。每块成功译文自写入起保留 72 小时，阅读不续期；全部文章与模型共用 20 MiB 译文预算，超限先删最早写入的块。读取时检查过期时间，启动、写入和每小时清理。更换服务、过期或清除缓存都可能引发重译。
-
-### 请求失败时
-
-- 只使用当前选定的服务。切换服务须在「译 → 翻译服务」中手动选择并保存。
-- 无法建立连接、可重试的 429 限流最多自动重试两次，遵守秒数形式的 `Retry-After`。413 会缩小多段批次。认证、额度和配置错误需要先处理。
-- 退出文章后取消尚未发起的重试。在途请求仍可能完成并计费，成功结果只写回原文缓存。重开文章复用有效译文，已识别但上次未确认的块会用当前所选模型自动重新请求，每批最多两块。
-- 本次阅读中若超时、连接中断或响应无法校验，保留 `.pending`，跳过受影响的段落。可点「重发 N 块」立即重发。若服务端此前已处理但本机未收到译文，手动重发或重开补译可能重复计费。
-- 接口明确返回 HTTP 5xx 时显示状态码并暂停当前页的新请求，可手动重发或切换服务。单次 5xx 不代表服务商全局故障。
-
-从 1.1 升级：日常启动不依赖源码目录。要导入旧版 OpenAI Terra 配置，可退出应用后在原项目目录执行 `open ~/Applications/AppleNewsCN.app --args --import-terra "$PWD/.env.local"`。只在钥匙串没有该地址的密钥时导入，保留旧文件。请勿提交或分享密钥。
-
-## 构建和检查
-
-- `zsh Tests/check.zsh` 使用合成数据和回环 HTTP 服务检查文章解析、分批、中文排版、密钥保存、两种 API 协议、缓存隔离、错误处理及安装版类型。需要 Python 3，无需 News 或 API 密钥。
-- [TRANSLATION.md](TRANSLATION.md) 记载此前只针对 TIME 的对照实验，不代表当前通用阅读层的调度。Compare.command、TerraSample.command 为实验工具。日常请用安装版。旧 run.command 保留用于开发，它在启动后直接开启翻译。
-
-## 安装与本地构建
-
-从源码安装：准备带 macOS 26 SDK 的 Xcode 或 Command Line Tools，双击 `Mac/Install.command` 编译、安装并启动。源码安装器默认写入 `~/Applications/AppleNewsCN.app`，DMG 的快捷方式指向 `/Applications`。安装后可独立运行，无需保留源码。应用包只含可执行文件、图标、Info.plist 和本地签名。
-
-需本机 Swift 开发工具及 macOS 26 或更高版本。运行 `./Mac/build.command` 在 .build 中构建独立应用包。先退出旧应用，再执行 `./Mac/build.command --install` 安装到用户目录。安装器拒绝覆盖其他标识符的同名应用。默认临时签名，未公证；开发机有证书时可使用 `CODE_SIGN_IDENTITY='Apple Development' ./Mac/build.command --install` 保持签名身份一致。
-
-菜单栏显示「等待辅助功能授权」时点「去授权」，开启 AppleNewsCN 后自动继续。若列表没有应用，点「＋」并选择实际安装的 AppleNewsCN.app。重签后若系统显示开启但应用未识别，仅移除 AppleNewsCN 旧记录并重新添加当前版本，再按系统提示重启应用。冷启动仍需点「开始翻译」。
-
-## 反馈问题
-
-请在 [GitHub Issues](https://github.com/poGALXYAoq/AppleNewsCN/issues/new/choose) 提供 macOS 与应用版本、刊物、阅读模式、复现步骤和预期结果。截图先遮盖私人信息。历史报告中的 `Previews/` 图片仅保存在测试机。请勿提交文章全文、密钥或本地缓存。
+[自定义翻译服务](ADVANCED.md) · [反馈问题](https://github.com/poGALXYAoq/AppleNewsCN/issues/new/choose) · [隐私](PRIVACY.md) · [更新记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md) · [MIT](LICENSE)
