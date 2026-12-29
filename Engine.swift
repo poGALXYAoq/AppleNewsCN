@@ -1,6 +1,22 @@
 import Foundation
 import Darwin
 
+// The selected model can progress while a previous model finishes an already
+// submitted batch. Switching back must not submit that same batch twice.
+struct RequestLanes {
+    private var active=Set<String>()
+    private var sent=[String:Date]()
+    func busy(_ lane:String)->Bool {active.contains(lane) || active.count>=2}
+    mutating func reserve(_ lane:String)->Bool {
+        guard !busy(lane) else{return false}
+        active.insert(lane)
+        return true
+    }
+    mutating func finish(_ lane:String){active.remove(lane)}
+    mutating func markSent(_ lane:String){sent[lane]=Date()}
+    func lastSent(_ lane:String)->Date {sent[lane] ?? .distantPast}
+}
+
 // One budget for all articles and providers. Reads never renew the 72-hour TTL.
 actor TranslationCache {
     static let lifetime:TimeInterval=72*3600

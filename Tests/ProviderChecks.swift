@@ -45,6 +45,26 @@ import Cocoa
         }
         precondition(backend.cached(1)=="车站")
         precondition(NewsEngine(article,service:Provider().namespace).cached(1)==nil)
+        var second=provider;second.model="model-b"
+        let a=provider.namespace,b=second.namespace
+        var lanes=RequestLanes()
+        precondition(lanes.reserve(a))
+        lanes.markSent(a)
+        precondition(lanes.lastSent(b)==Date.distantPast && lanes.reserve(b))
+        precondition(!lanes.reserve(a) && !lanes.reserve("third"))
+        let secondCache=NewsEngine(article,service:b)
+        precondition(secondCache.cached(0)==nil)
+        _=try await secondCache.translate([0],remote:true){[Terra.Row(id:0,zh:"另一座城市")]}
+        lanes.finish(b)
+        precondition(!lanes.reserve(a) && !lanes.busy(b))
+        lanes.finish(a)
+        precondition(lanes.reserve(a) && backend.cached(0)=="城市" && secondCache.cached(0)=="另一座城市")
+        var scheduling=provider
+        scheduling.options.timeout=30
+        scheduling.options.rpm=5
+        precondition(scheduling.namespace==a)
+        scheduling.options.glossary="city → 市"
+        precondition(scheduling.namespace != a)
         var bad=provider;bad.model="reordered"
         let other=NewsEngine(article,service:bad.namespace)
         do {

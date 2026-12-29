@@ -35,7 +35,10 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     var identity="",candidate="",lastError="",layoutStamp=""
     var stable=0
     var revision=0
-    var fetching=false,scanning=false
+    var lanes=RequestLanes()
+    var fetching:Bool {lanes.busy(home.provider.namespace)}
+    var scanning=false
+    var resumeAnchor:(article:String,block:Int)?
     var credential=""
     var settingsWindow:NSWindow?
     var startID=0
@@ -48,7 +51,6 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     var topVisited=false
     var lastScroll:CGFloat=0
     var batchCount=0
-    var lastRequest=Date.distantPast
     var waitingForAccess=false
     var running=false
     override init(){
@@ -111,8 +113,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let view=ServiceSettings(draft:home.provider){[weak self] provider in
             guard let self else{return}
             let resume=self.running
+            let anchor=self.reader?.visible.first.map{(self.identity,$0)}
             self.pause()
-            self.clear()
+            if resume {self.resumeAnchor=anchor}
             self.home.provider=provider
             self.settingsWindow?.close()
             if resume {self.begin()} else {self.showHome()}
@@ -157,6 +160,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     }
     func pause(){
         startID+=1;waitingForAccess=false;credential="";running=false;panel.orderOut(nil);home.message=""
+        resumeAnchor=nil
         clear()
         refresh()
     }
@@ -258,6 +262,10 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let nodes=a.pieces()
         let visible=nodes.filter{$0.id>=0 && $0.box.maxY>a.window.minY+52 && $0.box.minY<a.window.maxY}
         firstVisible=visible.map{$0.id}.min() ?? 0
+        if let anchor=resumeAnchor,anchor.article==a.id,a.lines.indices.contains(anchor.block) {
+            firstVisible=anchor.block
+        }
+        resumeAnchor=nil
         topVisited=a.logo.minY>=a.window.minY
         lastScroll=0
         r.page.ingest(a,nil)
@@ -289,16 +297,28 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         }
     }
     func request(_ ids:[Int],_ a:Article,_ r:Reader,_ backend:NewsEngine){
-        guard !fetching,let first=ids.first else{return}
-        fetching=true
-        let version=revision
         let provider=home.provider
+        let lane=provider.namespace
+        guard let first=ids.first,lanes.reserve(lane) else{return}
+        let version=revision
         let authorized=resendIDs.union(previousMisses).intersection(ids)
         let prior=first>0 ? r.page.zh[first-1]:""
         let headings=Dictionary(uniqueKeysWithValues:r.page.zh.prefix(6).enumerated().map{($0.offset,$0.element)})
         let kinds=r.page.kinds
         Task { @MainActor in
-            defer{self.fetching=false}
+            defer{
+                self.lanes.finish(lane)
+                // A → B → A: read committed rows from A's own cache, never
+                // apply an obsolete view's callbacks or retry state.
+                if self.revision != version,self.engine?.directory==backend.directory,let current=self.reader {
+                    self.previousMisses.subtract(ids)
+                    self.protectedIDs.formUnion(backend.unresolved(ids))
+                    for id in ids {
+                        if let hit=backend.cached(id){current.page.zh[id]=hit}
+                    }
+                    current.reflow()
+                }
+            }
             do {
                 guard version==self.revision,self.current(a.id) != nil else{return}
                 let secret=self.credential
@@ -310,7 +330,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
                     }
                     if provider.local {return try await provider.translateLocal(ids,lines:backend.lines)}
                     guard let data=body else{throw TerraError.article}
-                    self.batchCount+=1;self.lastRequest=Date()
+                    self.batchCount+=1;self.lanes.markSent(lane)
                     return try await provider.remote(data,ids:ids,lines:backend.lines,secret:secret)
                 }
                 guard self.revision==version,self.reader===r else{logState("STALE retained only in original cache");return}
@@ -428,7 +448,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let next=resend.min() ?? candidates.filter{lo...hi ~= $0}.min() ?? (home.provider.local ? candidates.min():nil)
         let limited = !home.provider.local && batchCount>=60
         let options=home.provider.options
-        let wait=max(retryAt,lastRequest.addingTimeInterval(60.0/Double(max(1,options.rpm)))).timeIntervalSinceNow
+        let wait=max(retryAt,lanes.lastSent(home.provider.namespace).addingTimeInterval(60.0/Double(max(1,options.rpm)))).timeIntervalSinceNow
         let throttle = !home.provider.local && wait>0
         if !layoutStamp.isEmpty && !fetching && lastError.isEmpty && !limited && !throttle && serverFailure==nil,let i=next {
             let cap=home.provider.local ? 8:min(batchCap,resend.isEmpty ? 8:2,max(1,options.batch))
