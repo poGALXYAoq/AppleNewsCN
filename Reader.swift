@@ -44,9 +44,8 @@ final class Sheet:NSView {
         super.init(frame:.zero)
     }
     required init?(coder:NSCoder){fatalError()}
-    func ingest(_ a:Article,_ shot:CGImage?){
+    func ingest(_ a:Article,_ shot:CGImage?,nodes:[Article.Piece]){
         if let shot,let detected=Self.darkPaper(shot,area:a.region,window:a.window){dark=detected}
-        let nodes=a.pieces()
         let ids=nodes.map(\.id).filter{$0>=0}
         if let first=ids.min(),let last=ids.max() {nativeRange=first...last}
         else {nativeRange=nil}
@@ -59,12 +58,12 @@ final class Sheet:NSView {
                 gaps[i]=max(0,min(46,p.box.minY-prev.box.maxY))
             }
             guard let shot,pictures[i]==nil,p.box.intersects(clip),p.box.width>1 else{continue}
-            hasCapture=true
             let rect=p.box.intersection(clip)
             guard rect.width>=p.box.width-1 else{continue}
             let scale=CGFloat(shot.width)/a.window.width
             let crop=CGRect(x:(rect.minX-a.window.minX)*scale,y:(rect.minY-a.window.minY)*scale,width:rect.width*scale,height:rect.height*scale)
             guard let pixels=shot.cropping(to:crop)?.copy() else{continue}
+            hasCapture=true
             let local=CGRect(x:0,y:rect.minY-p.box.minY,width:rect.width,height:rect.height)
             let part=NSImage(cgImage:pixels,size:rect.size)
             if strips[i]?.contains(where:{$0.0==local}) != true {strips[i,default:[]].append((local,part))}
@@ -92,6 +91,7 @@ final class Sheet:NSView {
     }
     func compose(_ width:CGFloat){
         anchors=[];paints=[]
+        let reflowText=self.reflowText || (pictures.isEmpty && !hasCapture)
         var y:CGFloat=0
         var column=min(width-44,610)
         func image(_ pic:NSImage){

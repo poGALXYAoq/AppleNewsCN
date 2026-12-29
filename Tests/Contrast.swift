@@ -87,5 +87,11 @@ import Cocoa
         sheet.chinese=true;sheet.compose(380)
         precondition(sheet.paints.count==cn.count)
         print("PASS bilingual and Chinese reflow, image exclusion and shared column width")
+        sheet.chinese=false;sheet.reflowText=false;sheet.compose(920)
+        precondition(sheet.paints.count==source.count*2+1 && sheet.paints.first?.0.height==320)
+        sheet.pictures.removeAll()
+        sheet.compose(920)
+        precondition(sheet.paints.allSatisfy{$0.0.width==540})
+        print("PASS original media opt-in and text fallback without image data")
     }
 }

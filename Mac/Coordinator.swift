@@ -173,7 +173,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         r.mode.selectedSegment=home.chinese ? 1:0
         r.page.bodySize=CGFloat(home.size)
         r.page.spacious=home.spacious
-        let reflow=home.reflowText || !home.capture
+        let reflow = !home.usesOriginal
         if r.page.reflowText != reflow {
             r.page.reflowText=reflow
             layoutStamp="";endReached=false
@@ -294,6 +294,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         }
         geometryObserver=nil;observedWindow=nil;lastResize = .distantPast
         panel.orderOut(nil);panel.contentView=nil;reader=nil;engine=nil;prior=nil
+        home.reading=false
         protectedIDs.removeAll();resendIDs.removeAll();previousMisses.removeAll();uncertainReason=""
         readingQueue=ReadingQueue()
         missingSince=nil;retryReason=""
@@ -403,6 +404,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let r=Reader(a),backend=NewsEngine(a,service:home.provider.namespace)
         r.page.inferred=inferred
         reader=r;engine=backend
+        home.reading=true
         applyPreferences()
         r.onPause={ [weak self] in self?.pause() }
         r.onBack={ [weak self] in self?.back() }
@@ -452,15 +454,20 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         resumeAnchor=nil
         topVisited=a.logo.minY>=a.window.minY
         lastScroll=0
-        r.page.ingest(a,nil)
-        logState("OPEN",a.id.prefix(7),"blocks",a.lines.count,"cached",r.page.zh.filter{!$0.isEmpty}.count,"rect",a.region)
-        capture(a,initial:true)
+        // Paint the article immediately, without waiting for window capture.
+        r.page.ingest(a,nil,nodes:nodes)
+        r.layoutSubtreeIfNeeded()
+        r.reflow(go:firstVisible>0 ? firstVisible:nil,restore:restorePosition)
+        layoutStamp=a.id
+        restorePosition=nil
+        logState("OPEN",a.id.prefix(7),"blocks",a.lines.count,"cached",hits,"rect",a.region)
+        if !r.page.reflowText {capture(a)}
     }
-    func capture(_ a:Article,initial:Bool=false,move:String?=nil){
+    func capture(_ a:Article,move:String?=nil){
         guard !scanning else{return}
         scanning=true
         let version=revision
-        let before=a.pieces().filter{$0.id>=0}.map{Int($0.box.minY)}
+        let before=move == nil ? []:a.pieces().filter{$0.id>=0}.map{Int($0.box.minY)}
         Task { @MainActor in
             defer{if self.revision==version{self.scanning=false}}
             if let move {
@@ -474,10 +481,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             let pieces=check.pieces()
             if check.logo.minY>=check.window.minY {self.topVisited=true}
             if move != nil && before==pieces.filter({$0.id>=0}).map({Int($0.box.minY)}) {self.endReached=true}
-            r.page.ingest(check,r.page.reflowText ? nil:shot)
+            r.page.ingest(check,r.page.reflowText ? nil:shot,nodes:pieces)
             self.layoutStamp=check.id
-            r.reflow(go:initial && self.firstVisible>0 ? self.firstVisible:nil,restore:self.restorePosition)
-            self.restorePosition=nil
+            r.reflow()
             self.lastMove=Date()
             logState("LAYOUT",check.id.prefix(7),"seen",r.page.pieces.keys.filter{$0>=0}.count,"native",r.page.pictures.keys.sorted(),"visible",r.visible,"capture",shot != nil)
         }
@@ -620,11 +626,8 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
             panel.orderFrontRegardless()
         }
         let page=r.page,total=page.source.count,ready=page.zh.filter{!$0.isEmpty}.count
-        if !fetching {
-            for i in r.visible where page.zh[i].isEmpty {
-                if let hit=backend.cached(i){page.zh[i]=hit;protectedIDs.remove(i);resendIDs.remove(i);r.reflow()}
-            }
-        }
+        // Cache hits are loaded on open, rechecked before dispatch and
+        // reconciled by the completion handler for late responses.
         let visible=r.visible
         if !layoutStamp.isEmpty && panel.isVisible {readingQueue.observe(visible,translations:page.zh)}
         let lo=visible.first ?? 0,hi=visible.last ?? lo
@@ -686,7 +689,8 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let retryInfo=retryCount>0 && throttle ? " · \(retryReason)，\(Int(ceil(wait))) 秒后重试（\(retryCount)/2）":""
         let reason=uncertainReason.isEmpty ? "结果未确认":uncertainReason
         let recovery=serverFailure != nil ? " · 已暂停，可手动切换服务；重发可能重复计费":retryInfo+(pending ? " · \(protectedIDs.count) 块\(reason)，重发可能重复计费":"")
-        r.status.stringValue=String(home.provider.label.prefix(26))+"   ·   \(ready) / \(total)   ·   \(state)"+recovery+(page.reflowText ? "   ·   重排阅读":!scanning && !page.hasCapture ? "   ·   文本模式":"")
+        let layout=page.hasCapture ? "   ·   原刊图文":home.original && !scanning ? "   ·   仅文字":""
+        r.status.stringValue=String(home.provider.label.prefix(26))+"   ·   \(ready) / \(total)   ·   \(state)"+recovery+layout
         r.status.toolTip=r.status.stringValue
         r.retry.toolTip=pending ? "仅用当前模型重发未确认的段落，可能重复计费。":"重试当前请求"
     }

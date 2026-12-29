@@ -7,13 +7,13 @@ import Cocoa
         let center=NotificationCenter()
         owner.readyWorkspace=true
         owner.observePower(center)
-        owner.running=true;owner.identity="before-sleep";owner.credential="fixture"
+        owner.running=true;owner.home.reading=true;owner.identity="before-sleep";owner.credential="fixture"
         owner.retryCount=1;owner.resendIDs=[2];owner.waitingForAccess=true
         owner.readingQueue.observe([0],translations:[""])
         let old=owner.revision
         center.post(name:NSWorkspace.willSleepNotification,object:nil)
         center.post(name:NSWorkspace.didWakeNotification,object:nil)
-        precondition(!owner.running && !owner.waitingForAccess && owner.revision>old)
+        precondition(!owner.running && !owner.home.reading && !owner.waitingForAccess && owner.revision>old)
         precondition(owner.credential.isEmpty && owner.identity.isEmpty && owner.retryCount==0 && owner.resendIDs.isEmpty)
         precondition(owner.readingQueue.waiting.isEmpty)
         let lines=(0..<24).map{"Story block \($0): "+String(repeating:"A sentence. ",count:14)}

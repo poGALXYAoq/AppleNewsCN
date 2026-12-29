@@ -62,7 +62,7 @@ struct Article {
         guard let title=attr(w,"AXTitle") as? String,title.contains(" - "),
               let toolbar=children(w).first(where:{role($0)=="AXToolbar"}),
               let screen=NSScreen.screens.first else{return nil}
-        var left=bounds.minX,area:Element?,logo=CGRect.zero
+        var left=bounds.minX,area:Element?,logo=CGRect.zero,documentText:String?
         func visit(_ e:Element,_ depth:Int){
             guard depth<10 else{return}
             let r=role(e)
@@ -72,6 +72,7 @@ struct Article {
                       label.localizedCaseInsensitiveContains(publisher),
                       let value=attr(e,"AXValue") as? String,value.count>200 else{return}
                 area=e
+                documentText=value
             } else if r=="AXWindow" || r=="AXGroup" {
                 let f=frame(e)
                 if abs(f.minX-bounds.minX)<2 && f.height>bounds.height*0.7 && f.width>=100 && f.width<bounds.width*0.5 {
@@ -84,7 +85,7 @@ struct Article {
             }
         }
         visit(w,0)
-        guard let a=area,let raw=attr(a,"AXValue") as? String else{return nil}
+        guard let a=area,let raw=documentText else{return nil}
         let bar=frame(toolbar)
         let top=max(bounds.minY,min(bounds.maxY,bar.maxY))
         let rect=CGRect(x:left,y:screen.frame.maxY-bounds.maxY,width:bounds.maxX-left,height:bounds.maxY-top)
@@ -97,9 +98,13 @@ struct Article {
                 }
             }
         }
+        guard rect.width>360,rect.height>260 else{return nil}
+        if let old=prior,old.title==title,old.raw==raw {
+            return Article(id:old.id,title:title,raw:old.raw,lines:old.lines,area:a,window:bounds,region:rect,logo:logo,windowControls:controls)
+        }
         let document=cleaned(raw)
         let lines=readingLines(document)
-        guard rect.width>360,rect.height>260,lines.count>=2,lines.contains(where:{$0.count>=90}) else{return nil}
+        guard lines.count>=2,lines.contains(where:{$0.count>=90}) else{return nil}
         // News can move its parallax cover and label within AXValue during a page turn.
         // Keep the first reading order only for exactly the same multiset and title.
         if let old=prior,old.title==title,old.lines.count==lines.count,

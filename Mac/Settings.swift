@@ -23,14 +23,8 @@ private struct ReadingOptions:View {
     var body:some View {
         Form {
             Section("排版") {
-                Picker("阅读版式",selection:$model.reflowText){
-                    Text("重排阅读").tag(true);Text("原刊版式").tag(false)
-                }.pickerStyle(.segmented)
-                if model.reflowText {
-                    Text("中英对齐，无需录屏。").foregroundStyle(.secondary)
-                } else {
-                    PermissionRow(model:model,screen:true)
-                }
+                OriginalOption(model:model)
+                Text(model.usesOriginal ? "保留原刊图片和英文字形。":"文字自动排版，无需录屏。").foregroundStyle(.secondary)
                 Toggle("仅显示中文",isOn:$model.chinese)
                 Stepper("中文正文　\(model.size) pt",value:$model.size,in:15...26)
                 Toggle("宽松行距",isOn:$model.spacious)
@@ -39,11 +33,15 @@ private struct ReadingOptions:View {
                 Toggle("提前翻译",isOn:$model.prefetch)
                 Text("短文译完全文，长文提前数屏。自定义服务按量计费。").font(.caption).foregroundStyle(.secondary)
             }
-            Section("重排阅读") {
-                Stepper("最大栏宽　\(model.columnWidth) pt",value:$model.columnWidth,in:460...800,step:20)
-                Stepper("英文正文　\(model.englishSize) pt",value:$model.englishSize,in:14...26)
-                Toggle("英文使用衬线字体",isOn:$model.serif)
-            }.disabled(!model.reflowText)
+            if !model.usesOriginal {
+                Section("文字排版") {
+                    Stepper("最大栏宽　\(model.columnWidth) pt",value:$model.columnWidth,in:460...800,step:20)
+                    if !model.chinese {
+                        Stepper("英文正文　\(model.englishSize) pt",value:$model.englishSize,in:14...26)
+                        Toggle("英文使用衬线字体",isOn:$model.serif)
+                    }
+                }
+            }
             Section("文字预览") {
                 VStack(alignment:.leading,spacing:10){
                     if !model.chinese {
@@ -55,7 +53,7 @@ private struct ReadingOptions:View {
                 }.lineSpacing(model.spacious ? 10:4).padding(.vertical,8)
             }
             Button("恢复排版默认值"){
-                model.reflowText=true;model.chinese=false;model.size=19;model.spacious=false
+                model.original=false;model.chinese=false;model.size=19;model.spacious=false
                 model.columnWidth=640;model.englishSize=18;model.serif=true
             }
         }.formStyle(.grouped)

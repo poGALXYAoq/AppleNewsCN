@@ -7,10 +7,13 @@ import Translation
     @Published var capture=false
     @Published var configured=false
     @Published var active=false
+    @Published var reading=false
     @Published var message=""
-    @Published var reflowText=UserDefaults.standard.object(forKey:"reflowText") as? Bool ?? (UserDefaults.standard.data(forKey:"provider")==nil) {
-        didSet {UserDefaults.standard.set(reflowText,forKey:"reflowText");apply()}
+    // Preserve the existing preference across upgrades.
+    @Published var original = !(UserDefaults.standard.object(forKey:"reflowText") as? Bool ?? true) {
+        didSet {UserDefaults.standard.set(!original,forKey:"reflowText");apply()}
     }
+    var usesOriginal:Bool {original && capture}
     @Published var columnWidth=min(800,max(460,UserDefaults.standard.object(forKey:"columnWidth") as? Int ?? 640)) {
         didSet {UserDefaults.standard.set(columnWidth,forKey:"columnWidth");apply()}
     }
@@ -72,6 +75,25 @@ struct PermissionRow:View {
     }
 }
 
+struct OriginalOption:View {
+    @ObservedObject var model:Welcome
+    var body:some View {
+        HStack {
+            Label("原刊图文",systemImage:"photo.on.rectangle")
+            Spacer()
+            Toggle("原刊图文",isOn:$model.original).labelsHidden()
+                .toggleStyle(.switch).controlSize(.small)
+        }.help("保留原刊图片和英文字形，需要录屏权限。")
+        if model.original && !model.capture {
+            HStack {
+                Text("授权后显示原刊图片和字形").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("允许录屏"){model.requestCapture()}.controlSize(.small)
+            }
+        }
+    }
+}
+
 struct Home:View {
     @ObservedObject var model:Welcome
     @AppStorage("guideSeen") private var guideSeen=false
@@ -81,7 +103,7 @@ struct Home:View {
                 Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:44,height:44)
                 VStack(alignment:.leading,spacing:3){
                     Text("AppleNewsCN").font(.headline)
-                    Text(!model.trusted ? "英语 → 简体中文":model.active ? "翻译已开启":"翻译已暂停").font(.caption).foregroundStyle(.secondary)
+                    Text(!model.trusted ? "英语 → 简体中文":!model.active ? "翻译已暂停":model.reading ? "翻译已开启":"等待打开文章").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if model.trusted {
@@ -124,21 +146,19 @@ struct Home:View {
                 Text("中英双语").tag(false)
                 Text("纯中文").tag(true)
             }.labelsHidden().pickerStyle(.segmented)
-            Picker("排版",selection:$model.reflowText){
-                Text("重排阅读").tag(true)
-                Text("原刊版式").tag(false)
-            }.labelsHidden().pickerStyle(.segmented)
-            if !model.reflowText && !model.capture {
-                PermissionRow(model:model,screen:true)
-            }
+            OriginalOption(model:model)
             HStack {
                 Label("中文正文字号",systemImage:"textformat.size")
                 Spacer()
                 Text("\(model.size) pt").monospacedDigit()
                 Stepper("字号",value:$model.size,in:15...26).labelsHidden()
             }
-            Toggle("宽松行距",isOn:$model.spacious).toggleStyle(.switch).controlSize(.small)
-                .frame(maxWidth:.infinity,alignment:.leading)
+            HStack {
+                Label("宽松行距",systemImage:"line.3.horizontal")
+                Spacer()
+                Toggle("宽松行距",isOn:$model.spacious).labelsHidden()
+                    .toggleStyle(.switch).controlSize(.small)
+            }
         }.padding(14).glassEffect(.regular,in:.rect(cornerRadius:18))
     }
 }
