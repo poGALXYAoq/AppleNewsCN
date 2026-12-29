@@ -42,3 +42,9 @@ zsh Tests/check.zsh
 - `Engine.swift`：分批、上下文、缓存与防重复请求。`Terra.swift` 保留公共解码和旧实验工具。
 
 测试样本请使用自编文本。不要提交原刊文章、私人截图、真实凭证、缓存或包含个人目录的日志。
+
+## 模型能力表
+
+`Mac/ModelCatalog.json` 从 [models.dev](https://github.com/anomalyco/models.dev) 提取，仅包含已核对服务地址下的 OpenAI 格式接口、推理档位和优先处理标识。来源版本与许可见 [ModelCatalog.LICENSE](Mac/ModelCatalog.LICENSE)。应用和常规构建均不在线拉取此数据。
+
+维护者用 Python 3.11+ 执行 `python3 Tools/update_models.py <上游完整提交 SHA>`。检查能力表与许可差异，核对 [OpenAI 推理](https://developers.openai.com/api/docs/guides/reasoning/)、[快速模式](https://developers.openai.com/api/docs/guides/priority-processing/)及相关供应商的协议后运行 `zsh Tests/check.zsh`。不要按模型名称前缀猜测支持情况。

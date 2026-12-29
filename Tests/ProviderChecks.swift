@@ -15,14 +15,50 @@ import Cocoa
         }
         let backend=NewsEngine(article,service:provider.namespace)
         let body=try backend.body([0,1],kinds:[0:"标题",1:"正文"],previous:"")
-        let legacy=try JSONDecoder().decode(Provider.self,from:Data(#"{"service":"Responses","base":"https://api.openai.com/v1","model":"saved-model"}"#.utf8))
+        let legacy=try JSONDecoder().decode(Provider.self,from:Data(#"{"service":"Responses","base":"https://api.openai.com/v1","model":"saved-model","tuning":{"context":true,"prompt":"retired-data","glossary":"retired-data","temperature":0.6}}"#.utf8))
         precondition(legacy.kind == .openAI && legacy.model=="saved-model" && legacy.options.context)
+        func payload(_ provider:Provider)throws -> [String:Any] {
+            let request=try provider.makeRequest(body,secret:"fixture")
+            precondition(!String(decoding:request.httpBody!,as:UTF8.self).contains("retired-data"))
+            return try JSONSerialization.jsonObject(with:request.httpBody!) as! [String:Any]
+        }
+        let oldBody=try payload(legacy)
+        precondition(oldBody["temperature"]==nil && oldBody["service_tier"]==nil && oldBody["reasoning"]==nil)
+        var official=Vendor.openAI.preset
+        let defaultNamespace=official.namespace
+        let defaults=try payload(official)
+        precondition(defaults["reasoning"]==nil && defaults["service_tier"]==nil)
+        official.options.priority=true
+        precondition(official.namespace==defaultNamespace)
+        official.options.effort="max"
+        let responseBody=try payload(official)
+        precondition(official.namespace != defaultNamespace && official.api == .responses)
+        precondition((responseBody["reasoning"] as? [String:String])?["effort"]=="max" && responseBody["service_tier"] as? String=="priority")
+        official.base="https://api.openai.com/v1/chat/completions/"
+        let chatEndpoint=try official.endpoint()
+        precondition(official.api == .chat && chatEndpoint.path=="/v1/chat/completions" && official.effort==nil)
+        official.options.effort="low"
+        let chatBody=try payload(official)
+        precondition(chatBody["reasoning_effort"] as? String=="low" && chatBody["reasoning"]==nil)
+        official.base="https://gateway.example.org/v1"
+        let unknown=try payload(official)
+        precondition(unknown["reasoning"]==nil && unknown["reasoning_effort"]==nil && unknown["service_tier"]==nil)
+        let full=Provider(service:.chat,base:provider.base+"/responses",model:"fixture")
+        let endpoint=try full.endpoint()
+        precondition(endpoint.path=="/v1/responses" && full.api == .responses)
+        let fullModels=try await full.models(secret:"fixture")
+        precondition(fullModels==["alpha","beta"])
+        var compatible=Provider(service:.chat,base:"https://api.deepseek.com/v1",model:"deepseek-flash")
+        compatible.options=Tuning(effort:"high",priority:true)
+        let compatibleBody=try payload(compatible)
+        precondition(compatibleBody["reasoning_effort"] as? String=="high" && compatibleBody["service_tier"]==nil)
+        print("PASS legacy config, automatic routing, capability gating and default billing")
         let models=try await provider.models(secret:"fixture")
         precondition(models==["alpha","beta"])
         var tuned=provider
         tuned.model="tuned"
         let baseline=tuned.namespace
-        tuned.options=Tuning(context:false,prompt:"single",glossary:"station → 车站",multi:"multi {{to}}",temperature:0.2)
+        tuned.options=Tuning(context:false,effort:"high",priority:true)
         precondition(tuned.namespace != baseline)
         for service in [Service.chat,.responses] {
             tuned.service=service
@@ -59,12 +95,11 @@ import Cocoa
         precondition(!lanes.reserve(a) && !lanes.busy(b))
         lanes.finish(a)
         precondition(lanes.reserve(a) && backend.cached(0)=="城市" && secondCache.cached(0)=="另一座城市")
-        var scheduling=provider
-        scheduling.options.timeout=30
-        scheduling.options.rpm=5
-        precondition(scheduling.namespace==a)
-        scheduling.options.glossary="city → 市"
-        precondition(scheduling.namespace != a)
+        var unsupported=provider
+        unsupported.options.effort="high"
+        precondition(unsupported.namespace==a)
+        unsupported.options.context=false
+        precondition(unsupported.namespace != a)
         var bad=provider;bad.model="reordered"
         let other=NewsEngine(article,service:bad.namespace)
         do {

@@ -106,7 +106,7 @@ struct Home:View {
                         Image(systemName:"chevron.right")
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).font(.body)
-                Text(model.provider.local ? "本机翻译，无需密钥":"\(model.provider.kind.rawValue) · 按服务商计费")
+                Text(model.provider.local ? "本机翻译，无需密钥":"\(model.provider.kind.title) · "+(model.provider.fast ? "快速模式，额外计费":"按服务商计费"))
                     .foregroundStyle(.secondary)
             }.font(.caption).fixedSize(horizontal:false,vertical:true)
             Divider()
@@ -152,23 +152,38 @@ struct ServiceSettings:View {
     @State private var prepare:TranslationSession.Configuration?
     @State private var models=[String]()
     @State private var filter=""
-    @State private var page=0
     @State private var removing=false
     @State private var stored=false
     @State private var drafts=[Vendor:Provider]()
     private var filtered:[String]{models.filter{filter.isEmpty || $0.localizedCaseInsensitiveContains(filter)}}
+    private var address:Binding<String> {
+        Binding(get:{draft.base},set:{text in
+            guard text != draft.base else{return}
+            draft.base=text
+            draft.service = .chat
+            draft.resetModelOptions()
+            secret="";models=[];filter="";stored=draft.hasKey
+        })
+    }
+    private var modelID:Binding<String> {
+        Binding(get:{draft.model},set:{id in
+            guard id != draft.model else{return}
+            draft.model=id
+            draft.resetModelOptions()
+        })
+    }
+    private var effort:Binding<String> {
+        Binding(get:{draft.effort ?? "auto"},set:{draft.options.effort=$0=="auto" ? nil:$0})
+    }
+    private let names=["none":"关闭","minimal":"最低","low":"低","medium":"中","high":"高","xhigh":"极高","max":"最高"]
     private var basic:some View {
         VStack(alignment:.leading,spacing:14) {
-            Picker("接口协议",selection:$draft.service){
-                Text("Chat Completions").tag(Service.chat)
-                Text("Responses").tag(Service.responses)
-            }.pickerStyle(.segmented)
-            HStack{
-                Text("基础地址").frame(width:66,alignment:.leading)
-                TextField("基础地址",text:$draft.base,prompt:Text("https://api.example.com/v1"))
-                    .disabled(draft.kind != .custom && draft.base==draft.kind.preset.base)
+            if draft.kind != .openAI || draft.root != "https://api.openai.com/v1" {
+                HStack{
+                    Text("服务地址").frame(width:66,alignment:.leading)
+                    TextField("服务地址",text:address,prompt:Text("https://api.example.com/v1"))
+                }
             }
-            Text(draft.service == .chat ? "自动追加 /chat/completions · 需支持 JSON 输出":"自动追加 /responses · 需支持结构化输出").foregroundStyle(.secondary).font(.caption)
             HStack{
                 Text("API 密钥").frame(width:66,alignment:.leading)
                 SecureField("API 密钥",text:$secret,prompt:Text(stored ? "已保存在钥匙串，留空沿用":"输入密钥，本机服务可留空"))
@@ -176,14 +191,14 @@ struct ServiceSettings:View {
             }
             HStack{
                 Text("模型 ID").frame(width:66,alignment:.leading)
-                TextField("模型 ID",text:$draft.model,prompt:Text("手动输入或从列表选择"))
+                TextField("模型 ID",text:modelID,prompt:Text("手动输入或从列表选择"))
                 Button("获取模型"){
                     busy=true;status="正在读取模型…"
                     Task { @MainActor in
                         defer{busy=false}
                         do{
                             models=try await draft.models(secret:secret)
-                            status="已获取 \(models.count) 个模型，请选择支持翻译的文本模型。"
+                            status="已获取 \(models.count) 个模型。"
                         }catch{status=(error as? RejectedRequest)?.reason ?? "无法读取模型，可手动填写。"}
                     }
                 }
@@ -193,54 +208,43 @@ struct ServiceSettings:View {
                 ScrollView {
                     LazyVStack(alignment:.leading){
                         ForEach(filtered,id:\.self){id in
-                            Button {draft.model=id} label:{
+                            Button {modelID.wrappedValue=id;models=[];filter=""} label:{
                                 HStack{Text(id);Spacer();if draft.model==id {Image(systemName:"checkmark")}}.contentShape(Rectangle())
                             }.buttonStyle(.plain).padding(3)
                         }
                     }
                 }.frame(height:116)
             }
-            Text("测试发送固定例句。阅读时会向所选接口发送文章文字，可能计费。密钥按基础地址保存。").foregroundStyle(.secondary).font(.caption)
-        }.textFieldStyle(.roundedBorder)
-    }
-    private var advanced:some View {
-        VStack(alignment:.leading,spacing:18){
-            Toggle("附带标题、邻段及前译作为上下文",isOn:$draft.options.context)
-            Stepper("单批最多 \(draft.options.batch) 段",value:$draft.options.batch,in:1...8)
-            Stepper("每分钟最多 \(draft.options.rpm) 次阅读请求",value:$draft.options.rpm,in:1...120)
-            Stepper("超时 \(draft.options.timeout) 秒",value:$draft.options.timeout,in:10...180,step:10)
-            Toggle("指定温度",isOn:Binding(get:{draft.options.temperature != nil},set:{draft.options.temperature=$0 ? 0.2:nil}))
-            if let t=draft.options.temperature {
-                Slider(value:Binding(get:{t},set:{draft.options.temperature=$0}),in:0...2,step:0.1){Text(String(format:"%.1f",t))}
+            Divider()
+            if !draft.capabilities.efforts.isEmpty {
+                Picker("推理强度",selection:effort){
+                    Text("默认").tag("auto")
+                    ForEach(draft.capabilities.efforts,id:\.self){level in
+                        Text(names[level] ?? level).tag(level)
+                    }
+                }.help("推理越强，通常等待越久。")
             }
-            Text("默认由模型决定温度；部分模型不支持手动设置。连接失败或限流最多重试两次，结果未知不会自动重发。").foregroundStyle(.secondary)
-            Button("恢复请求默认值"){
-                let old=draft.options
-                draft.options=Tuning(prompt:old.prompt,glossary:old.glossary,multi:old.multi)
+            if draft.capabilities.priority {
+                Picker("处理速度",selection:Binding(get:{draft.fast},set:{draft.options.priority=$0})){
+                    Text("默认").tag(false)
+                    Text("快速（额外计费）").tag(true)
+                }.pickerStyle(.segmented)
             }
-        }
-    }
-    private var prompts:some View {
-        VStack(alignment:.leading,spacing:10){
-            Text("翻译偏好 · 支持 {{from}} 和 {{to}}").font(.headline)
-            TextField("例如：按中文新闻习惯翻译，保留引语语气",text:$draft.options.prompt,axis:.vertical).lineLimit(3...4)
-            Text("多段翻译偏好 · 留空沿用上方规则")
-            TextField("例如：跨段保持人物指代一致",text:$draft.options.multi,axis:.vertical).lineLimit(3...4)
-            Text("术语表 · 每行一组，随请求发送")
-            TextField("Apple News → Apple News",text:$draft.options.glossary,axis:.vertical).lineLimit(4...6)
-            Text("以上内容补充内置翻译规则。编号、段落对齐和输出格式由程序管理。").foregroundStyle(.secondary).font(.caption)
+            Toggle("参考上下文，统一译名",isOn:$draft.options.context)
+                .help("附带标题、邻段和此前译文。")
+            Text("测试只发送示例句。翻译按服务商计费。").foregroundStyle(.secondary).font(.caption)
         }.textFieldStyle(.roundedBorder)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
             Text("翻译服务").font(.title2.bold())
-            Picker("服务商",selection:Binding(get:{draft.kind},set:{kind in
+            Picker("翻译服务",selection:Binding(get:{draft.kind},set:{kind in
                 drafts[draft.kind]=draft
                 draft=drafts[kind] ?? kind.saved()
-                secret="";page=0;models=[];filter="";stored=draft.hasKey
+                secret="";models=[];filter="";stored=draft.hasKey
             })){
-                ForEach(Vendor.allCases,id:\.self){Text($0.rawValue)}
-            }
+                ForEach(Vendor.choices(current:draft.kind),id:\.self){Text($0.title)}
+            }.labelsHidden().pickerStyle(.segmented)
             if draft.local {
                 Label("英语 → 简体中文",systemImage:"character.bubble").font(.headline)
                 Text("使用 Apple 翻译。下载语言包后可离线使用，文章留在本机。").foregroundStyle(.secondary)
@@ -249,13 +253,7 @@ struct ServiceSettings:View {
                     prepare = .init(source:Provider.source,target:Provider.target)
                 }
             } else {
-                Picker("设置",selection:$page){
-                    Text("连接与模型").tag(0);Text("提示词与术语").tag(1);Text("请求设置").tag(2)
-                }.labelsHidden().pickerStyle(.segmented)
-                ScrollView{
-                    Group{if page==0 {basic} else if page==1 {prompts} else {advanced}}
-                        .frame(maxWidth:.infinity,alignment:.leading).padding(4)
-                }
+                basic
             }
             Text(status).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Spacer(minLength:0)
@@ -273,9 +271,8 @@ struct ServiceSettings:View {
                     } catch {status=error.localizedDescription}
                 }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
             }
-        }.disabled(busy).padding(24).frame(width:570,height:620)
+        }.disabled(busy).padding(24).frame(width:570).frame(minHeight:440)
         .onAppear{stored=draft.hasKey}
-        .onChange(of:draft.base){secret="";models=[];filter="";stored=draft.hasKey}
         .alert("删除此地址的钥匙串密钥？",isPresented:$removing){
             Button("删除",role:.destructive){
                 do {try draft.storeKey("");secret="";stored=false;status="已删除。"} catch {status=error.localizedDescription}

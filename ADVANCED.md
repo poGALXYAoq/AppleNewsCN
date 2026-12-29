@@ -4,22 +4,21 @@
 
 使用 Apple 翻译可以跳过本页。若想用自己的模型，打开 **「译 → 翻译服务」**。
 
-1. 选择 OpenAI、DeepSeek、OpenRouter、Ollama 或自定义兼容服务。
+1. 选「OpenAI」，或选「OpenAI 兼容」并粘贴服务商提供的地址。
 2. 填入密钥，点击「获取模型」选择模型，也可以直接输入模型 ID。
 3. 点击「测试翻译」，确认例句能译成中文后，点「保存并返回」。
 
-| 接口 | 基础地址示例 | 模型要求 |
-|---|---|---|
-| Chat Completions | `http://127.0.0.1:11434/v1` | 支持 JSON 输出 |
-| Responses | `https://api.openai.com/v1` | 支持结构化输出 |
+地址示例：DeepSeek `https://api.deepseek.com/v1`、OpenRouter `https://openrouter.ai/api/v1`、本机 Ollama `http://127.0.0.1:11434/v1`。本机服务可留空密钥；远端要求 HTTPS。密钥按地址保存在登录钥匙串。
 
-地址填到 API 根路径即可，应用会追加 `/chat/completions` 或 `/responses`。远程服务要求 HTTPS，本机回环地址可以使用 HTTP 和空密钥。密钥按地址保存在 macOS 登录钥匙串，留空沿用已保存的密钥。
+无需选择协议。OpenAI 官方默认用 Responses，方便校验段落编号；其他新地址默认用兼容面更广的 Chat Completions，模型需能按要求输出 JSON。也可直接粘贴以 `/responses` 或 `/chat/completions` 结尾的完整地址。失败时不会自动改用另一接口重发。
 
 ## 调整译文
 
-- **提示词与术语**：分别设置单段和多段翻译偏好，支持 `{{from}}`、`{{to}}`。术语表每行一组 `原文 → 译文`。
-- **请求设置**：调整上下文、单批段数、频率、超时和温度。关闭上下文后仍会发送待译原文、提示词与术语。
-- **用量与缓存**：在「译 → 设置」查看用量。译文缓存保留 72 小时，合计上限 20 MiB。切换模型、提示词、术语、温度或上下文会使用独立缓存；只改限速、超时或批量仍可复用译文。
+- **推理强度**：通常保留默认即可；想缩短等待可试「低」。
+- **处理速度**：快速档可能额外收费，是否可用以账号权限为准。默认跟随服务商设置。
+- **参考上下文**：附带标题、邻段和已有译文，帮助统一译名。
+
+仅在本机能力表明确支持时显示推理和速度选项。更改地址或模型后，两项回到默认。更改推理或上下文会使用独立缓存；只改速度仍可复用译文。
 
 ## 费用与重试
 
@@ -41,8 +40,10 @@ open ~/Applications/AppleNewsCN.app --args --import-terra "$PWD/.env.local"
 
 ## Custom providers
 
-In **译 → 翻译服务**, choose a provider, enter a key and select a model with **获取模型** or enter its ID. Use **测试翻译** to test, then **保存并返回** to save.
+In **译 → 翻译服务**, choose OpenAI or **OpenAI 兼容** (compatible endpoint), enter the address if needed, then provide a key and model. Use **获取模型** to list models, **测试翻译** to test and **保存并返回** to save.
 
-Enter the base URL only. The app adds `/chat/completions` for JSON-capable chat models or `/responses` for models with structured output. Remote endpoints require HTTPS and a key. Loopback services such as `http://127.0.0.1:11434/v1` can use HTTP without a key. Keys are stored by base URL in the login Keychain.
+OpenAI defaults to Responses for structured output. Other new base URLs default to Chat Completions. Full URLs ending in `/chat/completions` or `/responses` are also accepted. Remote endpoints require HTTPS and a key. Loopback services such as `http://127.0.0.1:11434/v1` can use HTTP without a key. Keys are stored by address in the login Keychain.
+
+Reasoning effort and priority processing appear only for known model/endpoint combinations. The default omits both parameters. Priority processing may cost extra.
 
 Custom services may charge for translation and tests. The app never switches providers automatically. Reopening an article or manually resending unconfirmed requests may result in additional charges. See [Privacy](PRIVACY.md) for what is sent and stored.

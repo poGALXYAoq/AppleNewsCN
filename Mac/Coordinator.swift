@@ -660,14 +660,13 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let available=eligible.subtracting(protectedIDs)
         let next=manual.min() ?? readingQueue.next(in:available,near:viewport,prefetch:home.prefetch)
         let limited = !home.provider.local && batchCount>=60
-        let options=home.provider.options
-        let wait=max(retryAt,lanes.lastSent(home.provider.namespace).addingTimeInterval(60.0/Double(max(1,options.rpm)))).timeIntervalSinceNow
+        let wait=max(retryAt,lanes.lastSent(home.provider.namespace).addingTimeInterval(1)).timeIntervalSinceNow
         let throttle = !home.provider.local && wait>0
         if !layoutStamp.isEmpty && !fetching && lastError.isEmpty && !limited && !throttle && serverFailure==nil,let i=next {
             let resend=resendIDs.union(previousMisses)
             let retrying=resend.contains(i)
             let candidates=retrying ? resend.intersection(eligible):available.subtracting(resend)
-            let cap=home.provider.local ? 8:min(batchCap,retrying ? 2:8,max(1,options.batch))
+            let cap=home.provider.local ? NewsEngine.maxBlocks:min(batchCap,retrying ? 2:NewsEngine.maxBlocks)
             let kinds=inferred.merging(page.kinds){_,actual in actual}
             let ids=Array(NewsEngine.plan(start:i,lines:page.source,eligible:candidates,kinds:kinds).prefix(cap))
             if ids.isEmpty {lastError="当前段落超过 3,200 字符，已暂停"}

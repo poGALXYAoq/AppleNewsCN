@@ -2,7 +2,7 @@
 
 在 Apple News 里读英文新闻，随时切换**中英对照**和**纯中文**。默认用 Mac 自带的翻译，无需 API 密钥。
 
-**[下载 Mac 版（DMG）](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.3/AppleNewsCN-1.4.0-beta.3-arm64.dmg)** · Apple Silicon（M1 及更新机型）· macOS 26+ · [English](README.en.md)
+**[下载 Mac 版（DMG）](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.4/AppleNewsCN-1.4.0-beta.4-arm64.dmg)** · Apple Silicon（M1 及更新机型）· macOS 26+ · [English](README.en.md)
 
 ![AppleNewsCN 中英对照阅读与菜单栏设置示例](docs/reading.png)
 
@@ -17,7 +17,7 @@
 <details>
 <summary>首次打开时提示「无法验证开发者」？</summary>
 
-当前测试版未经 Apple 公证。确认来自[项目发布页](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.3)后，前往「系统设置 → 隐私与安全性」，找到 AppleNewsCN，点「仍要打开」。[Apple 官方说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)
+当前测试版未经 Apple 公证。确认来自[项目发布页](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.4)后，前往「系统设置 → 隐私与安全性」，找到 AppleNewsCN，点「仍要打开」。[Apple 官方说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)
 
 </details>
 

@@ -15,14 +15,18 @@ enum Service:String,Codable,CaseIterable {
 
 enum Vendor:String,CaseIterable,Codable {
     case apple="Apple 翻译",openAI="OpenAI",deepSeek="DeepSeek",router="OpenRouter",ollama="Ollama",custom="自定义兼容服务"
+    // Keep legacy profile keys readable, without maintaining vendor adapters.
+    var title:String {self == .custom ? "OpenAI 兼容":rawValue}
+    static func choices(current:Vendor)->[Vendor] {
+        [.apple,.openAI,.custom]+[Vendor.deepSeek,.router,.ollama].filter{
+            $0==current || UserDefaults.standard.data(forKey:"profile."+$0.rawValue) != nil
+        }
+    }
     var preset:Provider {
         switch self {
         case .apple:return Provider()
         case .openAI:return Provider(service:.responses,model:Terra.name,vendor:self)
-        case .deepSeek:return Provider(service:.chat,base:"https://api.deepseek.com",model:"deepseek-chat",vendor:self)
-        case .router:return Provider(service:.chat,base:"https://openrouter.ai/api/v1",model:"",vendor:self)
-        case .ollama:return Provider(service:.chat,base:"http://127.0.0.1:11434/v1",model:"",vendor:self)
-        case .custom:return Provider(service:.chat,base:"",model:"",vendor:self)
+        default:return Provider(service:.chat,base:"",model:"",vendor:self)
         }
     }
     func saved()->Provider {
@@ -34,13 +38,35 @@ enum Vendor:String,CaseIterable,Codable {
 
 struct Tuning:Codable,Equatable {
     var context=true
-    var prompt=""
-    var glossary=""
-    var multi=""
-    var batch=8
-    var rpm=60
-    var timeout=100
-    var temperature:Double?
+    var effort:String?
+    var priority:Bool?
+}
+
+struct ModelCapabilities:Decodable {
+    let efforts:[String]
+    let priority:Bool
+    static let basic=ModelCapabilities(efforts:[],priority:false)
+    private static let table:[String:ModelCapabilities]={
+        #if BUNDLE_APP
+        guard let file=Bundle.main.url(forResource:"ModelCatalog",withExtension:"json") else{return [:]}
+        #else
+        guard let executable=Bundle.main.executableURL else{return [:]}
+        let file=executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Mac/ModelCatalog.json")
+        #endif
+        guard let data=try? Data(contentsOf:file) else{return [:]}
+        return (try? JSONDecoder().decode([String:ModelCapabilities].self,from:data)) ?? [:]
+    }()
+    static func lookup(root:String,service:Service,model:String)->Self {
+        let vendor:String
+        switch root {
+        case "https://api.openai.com/v1":vendor="openai"
+        case "https://api.deepseek.com","https://api.deepseek.com/v1":vendor="deepseek"
+        case "https://openrouter.ai/api/v1":vendor="openrouter"
+        default:return .basic
+        }
+        let api=service == .chat ? "chat-completions":"responses"
+        return table["\(vendor)/\(api)/\(model)"] ?? .basic
+    }
 }
 
 struct Provider:Codable,Equatable {
@@ -56,12 +82,42 @@ struct Provider:Codable,Equatable {
     var kind:Vendor {local ? .apple:vendor ?? (base=="https://api.openai.com/v1" ? .openAI:.custom)}
     var local:Bool {service == .apple}
     var label:String {local ? "Apple 翻译":model}
+    private var address:String {
+        var text=base.trimmingCharacters(in:.whitespacesAndNewlines)
+        while text.hasSuffix("/") {text.removeLast()}
+        return text
+    }
+    var root:String {
+        let text=address
+        for suffix in ["/chat/completions","/responses"] where text.hasSuffix(suffix) {
+            return String(text.dropLast(suffix.count))
+        }
+        return text
+    }
+    var api:Service {
+        if local {return .apple}
+        if address.hasSuffix("/chat/completions") {return .chat}
+        if address.hasSuffix("/responses") || root=="https://api.openai.com/v1" {return .responses}
+        // Previously saved Responses endpoints remain usable.
+        return service
+    }
+    var capabilities:ModelCapabilities {
+        local ? .basic:ModelCapabilities.lookup(root:root,service:api,model:model)
+    }
+    var effort:String? {
+        guard let value=options.effort,capabilities.efforts.contains(value) else{return nil}
+        return value
+    }
+    var fast:Bool {options.priority==true && capabilities.priority}
+    mutating func resetModelOptions(){
+        options.effort=nil;options.priority=nil
+    }
     var namespace:String {
         if local {return "apple-en-zh-Hans-v1"}
-        let prefix="\(service.rawValue)|\(base)|\(model)"
-        let o=options
-        if o.context && o.prompt.isEmpty && o.multi.isEmpty && o.glossary.isEmpty && o.temperature==nil {return prefix}
-        let fields=[o.context.description,o.prompt,o.multi,o.glossary,String(describing:o.temperature)]
+        let prefix="\(api.rawValue)|\(root)|\(model)"
+        if options.context && effort==nil {return prefix}
+        // Processing priority affects billing/latency, not translation identity.
+        let fields=[options.context.description,effort ?? "auto"]
         return prefix+"|"+fingerprint((try? JSONEncoder().encode(fields).base64EncodedString()) ?? "")
     }
     static let source=Locale.Language(identifier:"en")
@@ -84,11 +140,11 @@ struct Provider:Codable,Equatable {
     }
     func endpoint() throws -> URL {
         guard !local,!model.isEmpty,model.count<=160,
-              let u=URL(string:base,encodingInvalidCharacters:false),let host=u.host,!host.isEmpty,
+              let u=URL(string:root,encodingInvalidCharacters:false),let host=u.host,!host.isEmpty,
               u.user==nil,u.password==nil,u.query==nil,u.fragment==nil,
               u.scheme=="https" || (u.scheme=="http" && ["localhost","127.0.0.1","[::1]"].contains(host))
         else{throw RejectedRequest(reason:"请填写模型和 HTTPS 基础地址；仅本机可用 HTTP。")}
-        return u.appendingPathComponent(service == .chat ? "chat/completions":"responses")
+        return u.appendingPathComponent(api == .chat ? "chat/completions":"responses")
     }
     var keyQuery:[String:Any] {
         [kSecClass as String:kSecClassGenericPassword,
@@ -105,7 +161,7 @@ struct Provider:Codable,Equatable {
         var check=self
         check.model="list"
         _=try check.endpoint()
-        guard let url=URL(string:base)?.appendingPathComponent("models") else{throw TerraError.invalid}
+        guard let url=URL(string:root)?.appendingPathComponent("models") else{throw TerraError.invalid}
         var req=URLRequest(url:url,timeoutInterval:20)
         let token=try check.credential(secret)
         if !token.isEmpty {req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")}
@@ -118,7 +174,7 @@ struct Provider:Codable,Equatable {
             struct Model:Decodable {let id:String}
             let data:[Model]
         }
-        return try JSONDecoder().decode(Listing.self,from:data).data.map(\.id).sorted()
+        return Set(try JSONDecoder().decode(Listing.self,from:data).data.map(\.id)).sorted()
     }
     func key() throws -> String {
         var query=keyQuery
@@ -131,7 +187,9 @@ struct Provider:Codable,Equatable {
         return value
     }
     func storeKey(_ key:String) throws {
-        _=try endpoint()
+        var check=self
+        if key.isEmpty {check.model="delete"}
+        _=try check.endpoint()
         let query=keyQuery as CFDictionary
         let status:OSStatus
         if key.isEmpty {
@@ -166,7 +224,7 @@ struct Provider:Codable,Equatable {
             return Terra.Row(id:i,zh:r.targetText.trimmingCharacters(in:.whitespacesAndNewlines))
         }
     }
-    func remote(_ data:Data,ids:[Int],lines:[String],secret:String,recordUsage:Bool=false) async throws -> [Terra.Row] {
+    func makeRequest(_ data:Data,secret:String) throws -> URLRequest {
         var request=URLRequest(url:try endpoint())
         guard var payload=try JSONSerialization.jsonObject(with:data) as? [String:Any],
               var input=payload["input"] as? String else{throw TerraError.invalid}
@@ -176,26 +234,33 @@ struct Provider:Codable,Equatable {
                   let blocks=object["blocks"] else{throw TerraError.invalid}
             input=String(decoding:try JSONSerialization.data(withJSONObject:["blocks":blocks]),as:UTF8.self)
         }
-        let style=ids.count>1 && !o.multi.isEmpty ? o.multi:o.prompt
-        var instructions=NewsEngine.rules
-        if !style.isEmpty {instructions+="\n翻译偏好："+style.replacingOccurrences(of:"{{from}}",with:"英语").replacingOccurrences(of:"{{to}}",with:"简体中文")}
-        if !o.glossary.isEmpty {instructions+="\n术语表（原文 → 译文）：\n"+o.glossary}
-        payload["instructions"]=instructions
+        payload["instructions"]=NewsEngine.rules
         payload["input"]=input
         payload["model"]=model
-        if service == .chat {
-            let rules=instructions + "\n只返回 JSON 对象 {\"translations\":[{\"id\":0,\"zh\":\"译文\"}]}，id 必须使用输入中的编号，译文内不用换行。"
+        if api == .chat {
+            let rules=NewsEngine.rules + "\n只返回 JSON 对象 {\"translations\":[{\"id\":0,\"zh\":\"译文\"}]}，id 必须使用输入中的编号，译文内不用换行。"
             payload=["model":model,"messages":[["role":"system","content":rules],["role":"user","content":input]]]
         }
-        if let t=o.temperature {payload["temperature"]=t}
+        if let effort {
+            if api == .chat {payload["reasoning_effort"]=effort}
+            else {
+                payload["reasoning"]=["effort":effort]
+                if effort != "none" {payload["max_output_tokens"]=max(4096,payload["max_output_tokens"] as? Int ?? 0)}
+            }
+        }
+        if fast {payload["service_tier"]="priority"}
         request.httpMethod="POST"
         request.httpBody=try JSONSerialization.data(withJSONObject:payload)
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
         if !secret.isEmpty {request.setValue("Bearer "+secret,forHTTPHeaderField:"Authorization")}
+        return request
+    }
+    func remote(_ data:Data,ids:[Int],lines:[String],secret:String,recordUsage:Bool=false) async throws -> [Terra.Row] {
+        let request=try makeRequest(data,secret:secret)
         let config=URLSessionConfiguration.ephemeral
         config.urlCache=nil;config.httpCookieStorage=nil;config.urlCredentialStorage=nil
-        config.timeoutIntervalForResource=TimeInterval(o.timeout)
-        config.timeoutIntervalForRequest=TimeInterval(o.timeout)
+        config.timeoutIntervalForResource=100
+        config.timeoutIntervalForRequest=100
         let session=URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
         defer{session.finishTasksAndInvalidate()}
         let output:Data,response:URLResponse
@@ -221,11 +286,14 @@ struct Provider:Codable,Equatable {
         if code==413 {throw RejectedRequest(reason:"请求过大（413）",reduceBatch:true)}
         if code==401 {throw RejectedRequest(reason:"认证失败（401），请更新此地址的 API 密钥。")}
         if code==403 {throw RejectedRequest(reason:"访问被拒绝（403），请确认模型权限。")}
-        if code==404 || code==405 {throw RejectedRequest(reason:"接口或模型不存在（\(code)），请核对基础地址和协议。")}
-        if code==400 || code==422 {throw RejectedRequest(reason:"参数不兼容（\(code)），请检查模型、温度和输出格式。")}
+        if code==404 || code==405 {throw RejectedRequest(reason:"请核对服务地址和模型 ID（\(code)）。")}
+        if code==400 || code==422 {
+            let reason=fast || effort != nil ? "请改用默认推理和速度。":"请检查模型是否支持 JSON 输出。"
+            throw RejectedRequest(reason:"参数不兼容（\(code)）。"+reason)
+        }
         guard code==200 else{throw TerraError.service}
         if recordUsage {await UsageLedger.shared.tokens(output)}
-        if service == .responses {return try Terra.decode(output,ids,allowOriginal:lines)}
+        if api == .responses {return try Terra.decode(output,ids,allowOriginal:lines)}
         struct Chat:Decodable {
             struct Choice:Decodable {
                 struct Message:Decodable {let content:String}

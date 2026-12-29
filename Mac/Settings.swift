@@ -14,7 +14,7 @@ struct SettingsCenter:View {
                 .tabItem{Label("用量与缓存",systemImage:"chart.bar")}.tag(2)
             Diagnostics(model:model)
                 .tabItem{Label("状态诊断",systemImage:"stethoscope")}.tag(3)
-        }.padding(12).frame(width:620,height:min(710,(NSScreen.main?.visibleFrame.height ?? 800)-64))
+        }.padding(12).frame(width:620,height:min(model.section==0 ? 540:710,(NSScreen.main?.visibleFrame.height ?? 800)-64))
     }
 }
 

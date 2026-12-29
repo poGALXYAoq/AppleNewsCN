@@ -45,9 +45,8 @@ class Fixture(BaseHTTPRequestHandler):
             reply = {"status": "completed", "output": [{"type": "message", "content": [part]}]}
         assert json.loads(source)["blocks"][1]["source"] == "A station"
         if request["model"] == "tuned":
-            rules = request["instructions"] if "instructions" in request else request["messages"][0]["content"]
-            assert "multi 简体中文" in rules and "station → 车站" in rules
-            assert "context" not in json.loads(source) and request["temperature"] == 0.2
+            assert "context" not in json.loads(source)
+            assert not {"temperature", "reasoning", "reasoning_effort", "service_tier"}.intersection(request)
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(reply).encode())

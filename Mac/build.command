@@ -7,6 +7,7 @@ stage=$(mktemp -d "$PWD/.build/Mac.XXXXXXXX")
 app="$stage/AppleNewsCN.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$stage/AppIcon.iconset"
 cp Mac/Info.plist "$app/Contents/Info.plist"
+cp Mac/ModelCatalog.json Mac/ModelCatalog.LICENSE "$app/Contents/Resources/"
 swift Mac/Icon.swift "$stage/AppIcon.iconset"
 iconutil --convert icns "$stage/AppIcon.iconset" --output "$app/Contents/Resources/AppIcon.icns"
 cp "$stage/AppIcon.iconset/icon_512x512@2x.png" Previews/AppleNewsCN.png
