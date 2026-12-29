@@ -10,10 +10,10 @@ macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧�
 
 ## 快速开始
 
-**[下载 1.4.0 Beta 1 源码](https://github.com/poGALXYAoq/AppleNewsCN/archive/refs/tags/v1.4.0-beta.1.zip)** · [版本说明](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1)。首个公开测试版提供源码，需要本机编译；没有附带经过 Apple 公证的二进制安装包。
+**[下载安装包 · 1.4.0 Beta 1（DMG）](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.1/AppleNewsCN-1.4.0-beta.1-universal.dmg)** · [版本说明与 SHA-256](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1) · [下载源码](https://github.com/poGALXYAoq/AppleNewsCN/archive/refs/tags/v1.4.0-beta.1.zip)
 
-1. 从源码安装：准备带 macOS 26 SDK 的 Xcode 或 Command Line Tools，双击 `Mac/Install.command` 编译、安装并启动，或在项目目录运行 `./Mac/build.command --install`。已有构建好的应用包则可直接复制到用户的「应用程序」目录。
-2. 打开 `~/Applications/AppleNewsCN.app`。点击菜单栏「译」，按提示授权辅助功能。录屏仅用于原刊版式，可跳过。
+1. 打开 DMG，把 AppleNewsCN 拖入「应用程序」，推出磁盘映像后从「应用程序」启动。通用版包含 Apple Silicon 和 Intel 架构，无需安装开发工具。已有旧版时先退出，再替换原位置的应用，避免同时保留两份。
+2. 本测试版使用临时签名，未经 Apple 公证。若首次启动提示无法验证开发者，确认下载来源和校验值后，按 [Apple 官方说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac) 前往「系统设置 → 隐私与安全性」为此应用选择「仍要打开」。启动后点击菜单栏「译」，按提示授权辅助功能。录屏仅用于原刊版式，可跳过。
 3. 在 Apple News 打开英文文章，从「译」开启翻译。缺少语言包时，在「翻译服务」中点「检查并准备语言包」，按系统提示下载。可点「测试翻译」验证。每次冷启动默认暂停，再次打开应用可唤出设置。
 4. 在菜单栏切换双语或纯中文，选择「重排阅读」或「原刊版式」。仅跟随当前聚焦的一个 News 窗口。
 
@@ -77,11 +77,11 @@ macOS 菜单栏里的 Apple News 双语阅读工具。默认使用 Apple 端侧�
 
 ## 安装与本地构建
 
-安装位置为 `~/Applications/AppleNewsCN.app`。安装后可独立运行，无需保留源码。应用包只含可执行文件、图标、Info.plist 和本地签名。
+从源码安装：准备带 macOS 26 SDK 的 Xcode 或 Command Line Tools，双击 `Mac/Install.command` 编译、安装并启动。源码安装器默认写入 `~/Applications/AppleNewsCN.app`，DMG 的快捷方式指向 `/Applications`。安装后可独立运行，无需保留源码。应用包只含可执行文件、图标、Info.plist 和本地签名。
 
 需本机 Swift 开发工具及 macOS 26 或更高版本。运行 `./Mac/build.command` 在 .build 中构建独立应用包。先退出旧应用，再执行 `./Mac/build.command --install` 安装到用户目录。安装器拒绝覆盖其他标识符的同名应用。默认临时签名，未公证；开发机有证书时可使用 `CODE_SIGN_IDENTITY='Apple Development' ./Mac/build.command --install` 保持签名身份一致。
 
-菜单栏显示「等待辅助功能授权」时点「去授权」，开启 AppleNewsCN 后自动继续。若列表没有应用，点「＋」，按 ⇧⌘G 输入 `~/Applications/AppleNewsCN.app`，确认添加并打开开关。重签后若系统显示开启但应用未识别，仅移除 AppleNewsCN 旧记录并重新添加当前版本，再按系统提示重启应用。冷启动仍需点「开始翻译」。
+菜单栏显示「等待辅助功能授权」时点「去授权」，开启 AppleNewsCN 后自动继续。若列表没有应用，点「＋」并选择实际安装的 AppleNewsCN.app。重签后若系统显示开启但应用未识别，仅移除 AppleNewsCN 旧记录并重新添加当前版本，再按系统提示重启应用。冷启动仍需点「开始翻译」。
 
 ## 反馈问题
 

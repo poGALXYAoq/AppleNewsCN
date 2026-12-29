@@ -8,9 +8,11 @@ This is an independent project, not affiliated with Apple. You need access to Ap
 
 ## Build and start
 
-[Download 1.4.0 Beta 1 source](https://github.com/poGALXYAoq/AppleNewsCN/archive/refs/tags/v1.4.0-beta.1.zip) · [Release notes](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1). This is a source release. No notarized binary is included.
+**[Download 1.4.0 Beta 1 for macOS 26+ (universal DMG)](https://github.com/poGALXYAoq/AppleNewsCN/releases/download/v1.4.0-beta.1/AppleNewsCN-1.4.0-beta.1-universal.dmg)** · [Release notes and SHA-256](https://github.com/poGALXYAoq/AppleNewsCN/releases/tag/v1.4.0-beta.1) · [Source](https://github.com/poGALXYAoq/AppleNewsCN/archive/refs/tags/v1.4.0-beta.1.zip)
 
-Use macOS 26 or later, with Xcode or Command Line Tools providing Swift and the macOS 26 SDK. Double-click `Mac/Install.command` to build, install and launch, or run the following in the source directory:
+Open the DMG, drag AppleNewsCN to Applications, eject the disk image, and launch the app from Applications. No development tools are required. This build contains Apple Silicon and Intel slices. It is ad-hoc signed, not Developer ID signed or notarized. If macOS cannot verify the developer, check the download source and checksum, then follow [Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac) for **System Settings → Privacy & Security → Open Anyway**. Quit older versions before replacing them and keep just one copy.
+
+**Optional source build:** Use macOS 26 or later, with Xcode or Command Line Tools providing Swift and the macOS 26 SDK. Double-click `Mac/Install.command` to build, install and launch, or run the following in the source directory:
 
 ```sh
 ./Mac/build.command --install
