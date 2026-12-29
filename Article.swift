@@ -4,6 +4,14 @@ import ScreenCaptureKit
 struct Article {
     let id:String, title:String, raw:String, lines:[String]
     let area:Element, window:CGRect, region:CGRect, logo:CGRect
+    // region is the unobscured source crop in AppKit coordinates. The reader
+    // extends above it because News scrolls *behind* its translucent toolbar.
+    var windowControls:CGFloat=0
+    var sourceTop:CGFloat {window.maxY-region.height}
+    var toolbarHeight:CGFloat {max(0,sourceTop-window.minY)}
+    var overlay:CGRect {
+        CGRect(x:region.minX,y:region.minY,width:region.width,height:window.height)
+    }
     // News keeps soft line breaks inside one AXStaticText (e.g. AP bylines).
     static let separators=CharacterSet.newlines.subtracting(CharacterSet(charactersIn:"\u{2028}"))
     static func cleaned(_ raw:String)->[String] {
@@ -56,17 +64,27 @@ struct Article {
         }
         visit(w,0)
         guard let a=area,let raw=attr(a,"AXValue") as? String else{return nil}
-        let top=frame(toolbar).maxY
+        let bar=frame(toolbar)
+        let top=max(bounds.minY,min(bounds.maxY,bar.maxY))
         let rect=CGRect(x:left,y:screen.frame.maxY-bounds.maxY,width:bounds.maxX-left,height:bounds.maxY-top)
+        var controls:CGFloat=0
+        if left-bounds.minX<100 {
+            for node in children(w) where role(node)=="AXButton" {
+                let box=frame(node)
+                if box.width>0 && box.maxX>left && box.maxX-bounds.minX<130 && box.minY<top {
+                    controls=max(controls,box.maxX-left+10)
+                }
+            }
+        }
         let lines=cleaned(raw)
         guard rect.width>360,rect.height>260,lines.count>=2,lines.contains(where:{$0.count>=90}) else{return nil}
         // News can move its parallax cover and label within AXValue during a page turn.
         // Keep the first reading order only for exactly the same multiset and title.
         if let old=prior,old.title==title,old.lines.count==lines.count,
            old.lines==lines || old.lines.sorted()==lines.sorted() {
-            return Article(id:old.id,title:title,raw:old.raw,lines:old.lines,area:a,window:bounds,region:rect,logo:logo)
+            return Article(id:old.id,title:title,raw:old.raw,lines:old.lines,area:a,window:bounds,region:rect,logo:logo,windowControls:controls)
         }
-        return Article(id:identity(title,lines),title:title,raw:raw,lines:lines,area:a,window:bounds,region:rect,logo:logo)
+        return Article(id:identity(title,lines),title:title,raw:raw,lines:lines,area:a,window:bounds,region:rect,logo:logo,windowControls:controls)
     }
     // A parallax cover moves at a different speed from the story text.
     // Bind it to the object marker in reading order, never to its apparent screen neighbour.

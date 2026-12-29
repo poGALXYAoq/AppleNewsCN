@@ -48,5 +48,30 @@ import Cocoa
             }
         }
         print("PASS 8 combinations, 32 Chinese regions")
+        // Source snapshots must still exclude News chrome, even when the
+        // overlay covers it. Exercise negative display origins and narrow panes.
+        for width:CGFloat in [361,460,640,900,1250] {
+            for bar:CGFloat in [44,52,64] {
+                for sidebar:CGFloat in [0,220] {
+                    let frame=CGRect(x:-1350,y:100,width:width+sidebar,height:600)
+                    let crop=CGRect(x:frame.minX+sidebar,y:-120,width:width,height:600-bar)
+                    let sample=Article(id:"test",title:"Test",raw:"",lines:source,area:a.area,window:frame,region:crop,logo:.zero,windowControls:sidebar==0 ? 90:0)
+                    precondition(sample.sourceTop==frame.minY+bar && sample.overlay.maxY==crop.minY+600)
+                    let reader=Reader(sample)
+                    reader.frame=CGRect(origin:.zero,size:sample.overlay.size)
+                    for errors in [false,true] {
+                        reader.retry.isHidden = !errors;reader.service.isHidden = !errors
+                        reader.needsLayout=true;reader.layoutSubtreeIfNeeded()
+                        let controls=[reader.mode,reader.closeButton,reader.back,reader.tools,reader.status,reader.retry,reader.service].filter{!$0.isHidden}
+                        for (i,view) in controls.enumerated() {
+                            precondition(reader.bounds.contains(view.frame) && view.frame.maxY<=reader.scroll.frame.minY)
+                            precondition(controls.prefix(i).allSatisfy{!$0.frame.intersects(view.frame)})
+                        }
+                        precondition(reader.back.frame.minX>=sample.windowControls && reader.scroll.frame.minY>=bar)
+                    }
+                }
+            }
+        }
+        print("PASS 60 header layouts, control separation and source crop")
     }
 }

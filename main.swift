@@ -44,6 +44,10 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     var startID=0
     var lastMove=Date.distantPast
     var lastBox=CGRect.zero
+    private var geometryObserver:AXObserver?
+    private var observedWindow:Element?
+    private var lastResize=Date.distantPast
+    private var geometryQueued=false
     var endReached=false
     var timers=[Any]()
     var menu:NSStatusItem!
@@ -56,8 +60,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
     override init(){
         super.init()
         panel.level = .floating;panel.hidesOnDeactivate=false;panel.hasShadow=false
-        panel.backgroundColor=NSColor(white:0.10,alpha:1);panel.isOpaque=true
-        panel.isReleasedWhenClosed=false;panel.appearance=NSAppearance(named:.darkAqua)
+        panel.backgroundColor = .clear;panel.isOpaque=false
+        panel.isReleasedWhenClosed=false
+        panel.collectionBehavior=[.fullScreenAuxiliary,.moveToActiveSpace]
     }
     func applicationDidFinishLaunching(_ notification:Notification){
         if readyWorkspace {
@@ -222,6 +227,10 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         n.activate(options:[]);tick()
     }
     func clear(){
+        if let observer=geometryObserver {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(observer),.commonModes)
+        }
+        geometryObserver=nil;observedWindow=nil;lastResize = .distantPast
         panel.orderOut(nil);panel.contentView=nil;reader=nil;engine=nil;prior=nil
         protectedIDs.removeAll();resendIDs.removeAll();previousMisses.removeAll();uncertainReason=""
         missingSince=nil;retryReason=""
@@ -232,6 +241,67 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         guard running,news.isActive,identity==id,let a=Article.current(ax,prior:prior),a.id==id,a.lines==reader?.page.source else{return nil}
         return a
     }
+    func focusedWindow()->Element? {
+        guard running,news.isActive,let obj=attr(ax,"AXFocusedWindow"),CFGetTypeID(obj)==AXUIElementGetTypeID() else{return nil}
+        return (obj as! Element)
+    }
+    private func trackWindow(){
+        guard let w=focusedWindow() else{return}
+        observedWindow=w
+        var observer:AXObserver?
+        let result=AXObserverCreate(news.processIdentifier,{_,_,_,context in
+            guard let context else{return}
+            let owner=Unmanaged<Coordinator>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated {owner.queueGeometry()}
+        },&observer)
+        guard result == .success,let observer else{return}
+        geometryObserver=observer
+        for event in [kAXMovedNotification,kAXResizedNotification] {
+            AXObserverAddNotification(observer,w,event as CFString,Unmanaged.passUnretained(self).toOpaque())
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(observer),.commonModes)
+    }
+    private func queueGeometry(){
+        guard !geometryQueued else{return}
+        geometryQueued=true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else{return}
+            self.geometryQueued=false
+            _=self.followWindow()
+        }
+    }
+    // News temporarily drops AXScrollArea while resizing. Only reuse bounds
+    // for the same focused window; never request text from a stale article.
+    private func followWindow()->Bool {
+        guard panel.isVisible,let r=reader,let old=prior,let observedWindow,
+              let w=focusedWindow(),CFEqual(w,observedWindow),let screen=NSScreen.screens.first else{return false}
+        let box=frame(w)
+        let sidebar=old.region.minX-old.window.minX
+        let inset=r.showingToolbar ? old.toolbarHeight:0
+        guard box.width-sidebar>360,box.height-inset>260 else{return false}
+        if box.size != lastBox.size {
+            lastBox=box;lastResize=Date();layoutStamp="";lastMove=Date();endReached=false
+        }
+        let rect=CGRect(x:box.minX+sidebar,y:screen.frame.maxY-box.maxY,width:box.width-sidebar,height:box.height-inset)
+        if rect != panel.frame {panel.setFrame(rect,display:true)}
+        return -lastResize.timeIntervalSinceNow<1.1
+    }
+    func fit(_ a:Article,_ r:Reader){
+        let rect=r.showingToolbar ? a.region:a.overlay
+        prior=a
+        r.updateGeometry(a)
+        if panel.frame != rect {panel.setFrame(rect,display:true)}
+    }
+    func back(){
+        guard let w=focusedWindow(),current(identity) != nil else{return}
+        guard let bar=children(w).first(where:{role($0)=="AXToolbar"}),
+              let button=children(bar).first(where:{attr($0,"AXIdentifier") as? String=="BackButton" || attr($0,"AXTitle") as? String=="Back"}),
+              AXUIElementPerformAction(button,"AXPress" as CFString) == .success else{
+            if reader?.showingToolbar==false {reader?.toggleToolbar()}
+            return
+        }
+        clear();candidate="";stable=0
+    }
     func open(_ a:Article){
         clear()
         identity=a.id;prior=a
@@ -239,6 +309,18 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         reader=r;engine=backend
         applyPreferences()
         r.onPause={ [weak self] in self?.pause() }
+        r.onBack={ [weak self] in self?.back() }
+        r.onToolbar={ [weak self,weak r] in
+            guard let self,let r,self.reader===r,let now=self.current(self.identity) else{return}
+            self.fit(now,r)
+        }
+        r.moveNews={ [weak self] delta in
+            guard let self,let w=self.focusedWindow(),attr(w,"AXFullScreen") as? Bool != true else{return}
+            let origin=frame(w).origin
+            var to=CGPoint(x:origin.x+delta.x,y:origin.y+delta.y)
+            if let value=AXValueCreate(.cgPoint,&to),AXUIElementSetAttributeValue(w,"AXPosition" as CFString,value) == .success,
+               let now=self.current(self.identity),let r=self.reader {self.fit(now,r)}
+        }
         r.onService={ [weak self] in self?.configure() }
         r.onMode={ [weak self] in self?.home.chinese=$0 }
         r.onRetry={ [weak self] in
@@ -257,10 +339,11 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         for i in a.lines.indices {
             if let cached=backend.cached(i) {r.page.zh[i]=cached}
         }
-        panel.setFrame(a.region,display:false);panel.contentView=r
+        panel.setFrame(a.overlay,display:false);panel.contentView=r
         lastBox=a.window
+        trackWindow()
         let nodes=a.pieces()
-        let visible=nodes.filter{$0.id>=0 && $0.box.maxY>a.window.minY+52 && $0.box.minY<a.window.maxY}
+        let visible=nodes.filter{$0.id>=0 && $0.box.maxY>a.sourceTop && $0.box.minY<a.window.maxY}
         firstVisible=visible.map{$0.id}.min() ?? 0
         if let anchor=resumeAnchor,anchor.article==a.id,a.lines.indices.contains(anchor.block) {
             firstVisible=anchor.block
@@ -389,6 +472,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         if news.isTerminated {clear();pause();return}
         guard running,news.isActive else{if panel.isVisible {panel.orderOut(nil)};return}
         guard let a=Article.current(ax,prior:prior) else{
+            if followWindow(){return}
             panel.orderOut(nil)
             // AX can briefly lose the article while News reflows. Do not turn
             // one dropped observation into permission to resend a paid batch.
@@ -408,8 +492,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         guard stable>=2 else{return}
         if identity != a.id || reader?.page.source != a.lines {open(a);return}
         guard let r=reader,let backend=engine else{return}
-        if panel.frame != a.region {panel.setFrame(a.region,display:true);logState("FRAME",a.region)}
-        if a.window.size != lastBox.size {lastBox=a.window;layoutStamp="";lastMove=Date();endReached=false}
+        let resized=a.window.size != lastBox.size || panel.frame.width != a.region.width
+        fit(a,r)
+        if resized {lastBox=a.window;lastResize=Date();layoutStamp="";lastMove=Date();endReached=false}
         if layoutStamp.isEmpty && !scanning && -lastMove.timeIntervalSinceNow>0.45 {capture(a);return}
         if !panel.isVisible && !layoutStamp.isEmpty {panel.makeKeyAndOrderFront(nil)}
         let page=r.page,total=page.source.count,ready=page.zh.filter{!$0.isEmpty}.count
@@ -427,11 +512,11 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         let photoOnly=visible.isEmpty && r.scroll.contentView.bounds.minY<70
         let pos=r.scroll.contentView.bounds.minY
         if abs(lastScroll-pos)>3 {endReached=false;lastScroll=pos}
-        if !scanning && !endReached && -lastMove.timeIntervalSinceNow>0.7 && !topVisited && pos<4 && !layoutStamp.isEmpty && a.logo.height>0 {
+        if !r.showingToolbar && !scanning && !endReached && -lastMove.timeIntervalSinceNow>0.7 && !topVisited && pos<4 && !layoutStamp.isEmpty && a.logo.height>0 {
             capture(a,move:"AXScrollUpByPage")
-        } else if !scanning && !endReached && !photoOnly && -lastMove.timeIntervalSinceNow>0.7 {
+        } else if !r.showingToolbar && !scanning && !endReached && !photoOnly && -lastMove.timeIntervalSinceNow>0.7 {
             let need=visible.filter{page.pictures[$0]==nil}
-            if let i=need.first, let box=page.pieces[i]?.box,box.maxY<a.window.minY+52 && lo<firstVisible {
+            if let i=need.first, let box=page.pieces[i]?.box,box.maxY<a.sourceTop && lo<firstVisible {
                 capture(a,move:"AXScrollUpByPage")
             } else if let i=need.last, page.pieces[i]==nil || (page.pieces[i]?.box.maxY ?? 0)>a.window.maxY-12 {
                 capture(a,move:"AXScrollDownByPage")
@@ -459,10 +544,11 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         if limited && !fetching {lastError="已达到本次会话的请求上限"}
         if !scanning && !fetching && endReached && !visible.isEmpty && visible.contains(where:{page.pieces[$0]==nil}) {lastError="部分段落尚未在 News 加载"}
         let state=serverFailure?.localizedDescription ?? (lastError.isEmpty ? (fetching ? "翻译中" : scanning ? "读取版式" : ready==total ? "全文已译":"随滚动翻译") : lastError)
-        let showService=serverFailure != nil && r.bounds.width>650
+        let showService=serverFailure != nil
         if r.service.isHidden==showService {r.service.isHidden = !showService;r.needsLayout=true}
         let pending = !protectedIDs.isEmpty && lastError.isEmpty
-        r.retry.isHidden=(!pending && lastError.isEmpty) || limited
+        let hideRetry=(!pending && lastError.isEmpty) || limited
+        if r.retry.isHidden != hideRetry {r.retry.isHidden=hideRetry;r.needsLayout=true}
         r.retry.isEnabled = !fetching && (!pending || resendIDs.isEmpty)
         r.retry.title=pending ? "重发 \(protectedIDs.count) 块":"重试"
         let retryInfo=retryCount>0 && throttle ? " · \(retryReason)，\(Int(ceil(wait))) 秒后重试（\(retryCount)/2）":""

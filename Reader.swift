@@ -41,7 +41,7 @@ final class Sheet:NSView {
     func ingest(_ a:Article,_ shot:CGImage?){
         if let shot,let detected=Self.darkPaper(shot,area:a.region,window:a.window){dark=detected}
         let nodes=a.pieces()
-        let clip=CGRect(x:a.region.minX,y:a.window.maxY-a.region.height,width:a.region.width,height:a.region.height-12)
+        let clip=CGRect(x:a.region.minX,y:a.sourceTop,width:a.region.width,height:a.region.height-12)
         for p in nodes {
             let i=p.id
             if let old=pieces[i],old.box.size != p.box.size && pictures[i]==nil {strips[i]=nil;coverage[i]=nil}
@@ -141,14 +141,32 @@ final class Sheet:NSView {
     }
 }
 
+final class ReadingScroll:NSScrollView {
+    var onScroll:(()->Void)?
+    override func scrollWheel(with event:NSEvent){
+        onScroll?()
+        super.scrollWheel(with:event)
+    }
+}
+
 final class Reader:NSView {
-    let scroll=NSScrollView()
+    let scroll=ReadingScroll()
     let page:Sheet
     let mode=NSSegmentedControl(labels:["双语","纯中文"],trackingMode:.selectOne,target:nil,action:nil)
     let closeButton=NSButton(image:NSImage(systemSymbolName:"xmark.circle.fill",accessibilityDescription:"关闭")!,target:nil,action:nil)
     let status=NSTextField(labelWithString:"正在读取文章…")
     let retry=NSButton(title:"重试",target:nil,action:nil)
     let service=NSButton(title:"切换服务…",target:nil,action:nil)
+    let back=NSButton(image:NSImage(systemSymbolName:"chevron.backward",accessibilityDescription:"返回 News 上一页")!,target:nil,action:nil)
+    let tools=NSButton(image:NSImage(systemSymbolName:"menubar.rectangle",accessibilityDescription:"显示 News 工具栏")!,target:nil,action:nil)
+    var onBack:(()->Void)?
+    var onToolbar:(()->Void)?
+    private(set) var showingToolbar=false
+    private var titleInset:CGFloat=0
+    private var barHeight:CGFloat=52
+    private var headerHeight:CGFloat=52
+    private var dragStart:CGPoint?
+    var moveNews:((CGPoint)->Void)?
     var onService:(()->Void)?
     var onRetry:(()->Void)?
     var onPause:(()->Void)?
@@ -162,6 +180,7 @@ final class Reader:NSView {
         scroll.scrollerStyle = .overlay
         scroll.autohidesScrollers=true
         scroll.documentView=page
+        scroll.onScroll={ [weak self] in self?.hideToolbar() }
         addSubview(scroll)
         mode.selectedSegment=0
         mode.target=self;mode.action=#selector(toggle)
@@ -171,12 +190,51 @@ final class Reader:NSView {
         status.lineBreakMode = .byTruncatingTail
         retry.target=self;retry.action=#selector(resume);retry.isHidden=true
         service.target=self;service.action=#selector(configure);service.isHidden=true
-        for control in [mode,closeButton,status,retry,service] as [NSView]{addSubview(control)}
+        back.target=self;back.action=#selector(goBack);back.toolTip="返回 News 上一页"
+        tools.target=self;tools.action=#selector(toggleToolbar);tools.toolTip="显示 News 工具栏（滚动时收起）"
+        for button in [back,tools] {button.bezelStyle = .circular;button.imagePosition = .imageOnly}
+        for control in [mode,closeButton,status,retry,service,back,tools] as [NSView]{addSubview(control)}
+        updateGeometry(a)
     }
     required init?(coder:NSCoder){fatalError()}
     @objc func quit(){onPause?()}
     @objc func resume(){onRetry?()}
     @objc func configure(){onService?()}
+    @objc func goBack(){onBack?()}
+    @objc func toggleToolbar(){
+        showingToolbar.toggle()
+        tools.state=showingToolbar ? .on:.off
+        tools.toolTip=showingToolbar ? "收起 News 工具栏":"显示 News 工具栏（滚动时收起）"
+        onToolbar?()
+    }
+    func hideToolbar(){if showingToolbar {toggleToolbar()}}
+    func updateGeometry(_ a:Article){
+        let inset=showingToolbar ? 0:a.windowControls
+        let height=max(46,min(68,a.toolbarHeight))
+        if inset != titleInset || height != barHeight {
+            titleInset=inset;barHeight=height;needsLayout=true;needsDisplay=true
+        }
+    }
+    override func draw(_ dirtyRect:NSRect){
+        // Keep only the native traffic lights exposed if the sidebar is hidden.
+        NSColor.clear.setFill();dirtyRect.fill(using:.copy)
+        NSColor.windowBackgroundColor.setFill()
+        CGRect(x:titleInset,y:0,width:max(0,bounds.width-titleInset),height:barHeight).fill()
+        CGRect(x:0,y:barHeight,width:bounds.width,height:max(0,headerHeight-barHeight)).fill()
+        NSColor.separatorColor.setFill()
+        CGRect(x:0,y:headerHeight-1,width:bounds.width,height:1).fill()
+    }
+    override func mouseDown(with event:NSEvent){
+        guard convert(event.locationInWindow,from:nil).y<headerHeight else{return}
+        dragStart=NSEvent.mouseLocation
+    }
+    override func mouseDragged(with event:NSEvent){
+        guard let start=dragStart else{return}
+        let point=NSEvent.mouseLocation
+        moveNews?(CGPoint(x:point.x-start.x,y:start.y-point.y))
+        dragStart=point
+    }
+    override func mouseUp(with event:NSEvent){dragStart=nil}
     @objc func toggle(){onMode?(mode.selectedSegment==1)}
     var visible:[Int] {
         let view=scroll.contentView.bounds
@@ -203,13 +261,29 @@ final class Reader:NSView {
     }
     override func layout(){
         super.layout()
-        let area=CGRect(x:0,y:46,width:bounds.width,height:max(0,bounds.height-46))
+        let width=bounds.width
+        let compact=width-titleInset<560
+        let actions:CGFloat=(retry.isHidden ? 0:108)+(service.isHidden ? 0:104)
+        let twoRows=compact || width-titleInset-actions<570
+        headerHeight=barHeight+(twoRows ? 38:0)
+        let area=CGRect(x:0,y:headerHeight,width:width,height:max(0,bounds.height-headerHeight))
         if scroll.frame != area {scroll.frame=area;reflow()}
-        mode.frame=CGRect(x:bounds.width-198,y:9,width:144,height:28)
-        closeButton.frame=CGRect(x:bounds.width-47,y:9,width:28,height:28)
-        let shift:CGFloat=service.isHidden ? 0:100
-        status.frame=CGRect(x:18,y:14,width:max(15,bounds.width-340-shift),height:20)
-        retry.frame=CGRect(x:bounds.width-310-shift,y:9,width:104,height:28)
-        service.frame=CGRect(x:bounds.width-305,y:9,width:100,height:28)
+        let y=floor((barHeight-28)/2)
+        let pad:CGFloat=compact ? 6:14
+        back.frame=CGRect(x:titleInset+pad,y:y-2,width:32,height:32)
+        tools.frame=CGRect(x:back.frame.maxX+4,y:y-2,width:32,height:32)
+        closeButton.frame=CGRect(x:width-pad-28,y:y,width:28,height:28)
+        let modeWidth:CGFloat=compact ? 118:144
+        mode.frame=CGRect(x:closeButton.frame.minX-10-modeWidth,y:y,width:modeWidth,height:28)
+        let actionY=twoRows ? barHeight+2:y
+        var right=twoRows ? width-10:mode.frame.minX-10
+        for button in [service,retry] where !button.isHidden {
+            let w:CGFloat=button===service ? 100:104
+            button.frame=CGRect(x:right-w,y:actionY,width:w,height:28)
+            right-=w+4
+        }
+        let left=twoRows ? 12:tools.frame.maxX+14
+        status.frame=CGRect(x:left,y:actionY+5,width:max(0,right-left-6),height:20)
+        needsDisplay=true
     }
 }
