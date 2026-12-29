@@ -95,7 +95,7 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         timers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main){[weak self] _ in
             MainActor.assumeIsolated{
                 self?.pause()
-                self?.home.message="Mac 已休眠，唤醒后点「开始翻译」继续。"
+                self?.home.message="点「开始翻译」继续阅读。"
             }
         })
         timers.append(center.addObserver(forName:NSWorkspace.didWakeNotification,object:nil,queue:.main){[weak self] _ in
@@ -207,17 +207,16 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         refresh()
     }
     func requestAccess(){
+        waitingForAccess=settingsWindow?.isVisible != true
+        control.performClose(nil)
         let options=[kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true]
         _=AXIsProcessTrustedWithOptions(options as CFDictionary)
-        home.settings(false)
+        NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
     func begin(){
         refresh()
         guard home.configured else{showHome();return}
         guard home.trusted else{
-            waitingForAccess=true
-            home.message="授权后将自动返回 News。"
-            control.performClose(nil)
             requestAccess()
             return
         }
@@ -261,7 +260,8 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
                 clear();candidate="";news=n;ax=AXUIElementCreateApplication(n.processIdentifier)
                 AXUIElementSetMessagingTimeout(ax,0.18)
             }
-            home.message="在 News 中打开文章即可翻译，按 Esc 暂停。"
+            home.message=""
+            UserDefaults.standard.set(true,forKey:"guideSeen")
             running=true;refresh()
         }
         control.performClose(nil)
@@ -521,9 +521,9 @@ func logState(_ items:Any...){print(items.map{String(describing:$0)}.joined(sepa
         }
     }
     func tick(){
-        if (control.isShown || waitingForAccess) && -lastCheck.timeIntervalSinceNow>1.4 {
+        if (control.isShown || waitingForAccess || settingsWindow?.isVisible==true) && -lastCheck.timeIntervalSinceNow>1.4 {
             refresh()
-            if waitingForAccess && home.trusted {begin();return}
+            if waitingForAccess && home.trusted {waitingForAccess=false;showHome();return}
         }
         guard running,let news=news else{return}
         if news.isTerminated {clear();pause();return}

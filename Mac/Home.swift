@@ -39,10 +39,33 @@ import Translation
     var showNews:()->Void={}
     @Published var provider=Provider.load()
     var configure:()->Void={}
-    func settings(_ screen:Bool){
-        if screen && !capture {CGRequestScreenCaptureAccess()}
-        let section=screen ? "Privacy_ScreenCapture":"Privacy_Accessibility"
-        NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?"+section)!)
+    func requestCapture(){
+        if CGRequestScreenCaptureAccess() {refresh();return}
+        NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+    }
+}
+
+struct PermissionRow:View {
+    @ObservedObject var model:Welcome
+    var screen=false
+    var body:some View {
+        HStack(spacing:10){
+            Image(systemName:screen ? "rectangle.on.rectangle":"accessibility")
+                .font(.title3).foregroundStyle(Color.accentColor)
+            VStack(alignment:.leading,spacing:3){
+                Text(screen ? "屏幕录制（可选）":"辅助功能").font(.headline)
+                Text(screen ? "保留原刊图片和字形":"读取 News 文章并跟随窗口")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            Spacer(minLength:0)
+            if screen ? model.capture:model.trusted {
+                Label("已授权",systemImage:"checkmark.circle.fill").foregroundStyle(.green).font(.caption)
+            } else if screen {
+                Button("允许录屏"){model.requestCapture()}.buttonStyle(.bordered)
+            } else {
+                Button("去授权",action:model.authorize).buttonStyle(.borderedProminent)
+            }
+        }
     }
 }
 
@@ -55,47 +78,22 @@ struct Home:View {
                 Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:44,height:44)
                 VStack(alignment:.leading,spacing:3){
                     Text("AppleNewsCN").font(.headline)
-                    Text(!model.trusted ? "等待辅助功能授权":model.active ? "翻译已开启":"翻译已暂停").font(.caption).foregroundStyle(.secondary)
+                    Text(!model.trusted ? "英语 → 简体中文":model.active ? "翻译已开启":"翻译已暂停").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(model.active ? "暂停翻译":model.trusted ? "开始翻译":"去授权"){
-                    if model.active {model.pause()} else {model.start()}
-                }.buttonStyle(.borderedProminent).disabled(!model.configured)
-            }
-            if !guideSeen {
-                VStack(alignment:.leading,spacing:6){
-                    Text("第一次阅读").font(.headline)
-                    Text("① 允许辅助功能　② 在 News 打开英文文章\n③ 点「开始翻译」。Esc 暂停，重排无需录屏。")
-                        .font(.caption).fixedSize(horizontal:false,vertical:true)
-                    Button("知道了"){guideSeen=true}.buttonStyle(.link)
+                if model.trusted {
+                    Button(model.active ? "暂停翻译":"开始翻译"){
+                        if model.active {model.pause()} else {model.start()}
+                    }.buttonStyle(.borderedProminent).disabled(!model.configured)
                 }
             }
-            VStack(spacing:12){
-                Picker("阅读模式",selection:$model.chinese){
-                    Text("中英双语").tag(false)
-                    Text("纯中文").tag(true)
-                }.labelsHidden().pickerStyle(.segmented)
-                Picker("排版",selection:$model.reflowText){
-                    Text("重排阅读").tag(true)
-                    Text("原刊版式").tag(false)
-                }.labelsHidden().pickerStyle(.segmented)
-                HStack {
-                    Label("中文正文字号",systemImage:"textformat.size")
-                    Spacer()
-                    Text("\(model.size) pt").monospacedDigit()
-                    Stepper("字号",value:$model.size,in:15...26).labelsHidden()
-                }
-                Toggle("宽松行距",isOn:$model.spacious).toggleStyle(.switch).controlSize(.small)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-            }.padding(14).glassEffect(.regular,in:.rect(cornerRadius:18))
+            if !model.trusted {
+                PermissionRow(model:model).padding(12).glassEffect(.regular,in:.rect(cornerRadius:16))
+            } else if !guideSeen && !model.active {
+                Text("在 News 打开英文文章，点「开始翻译」。").font(.callout)
+            }
+            if model.trusted {readingControls}
             VStack(alignment:.leading,spacing:8) {
-                if !model.trusted {
-                    Text("请在辅助功能中开启 AppleNewsCN。若列表为空，点「＋」选择下方应用。")
-                    Button("在 Finder 中定位应用"){NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])}
-                }
-                if !model.capture && !model.reflowText {
-                    Button("允许录屏以保留原刊版式（可选）…"){model.settings(true)}
-                }
                 if !model.message.isEmpty {Text(model.message)}
                 Button(action:{model.section=0;model.configure()}){
                     HStack {
@@ -105,7 +103,7 @@ struct Home:View {
                         Image(systemName:"chevron.right")
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).font(.body)
-                Text(model.provider.local ? "英语 → 简体中文 · 在 Mac 上翻译，无需密钥。":"\(model.provider.kind.rawValue) · \(model.provider.service.rawValue) · 按服务商计费")
+                Text(model.provider.local ? "本机翻译，无需密钥":"\(model.provider.kind.rawValue) · 按服务商计费")
                     .foregroundStyle(.secondary)
             }.font(.caption).fixedSize(horizontal:false,vertical:true)
             Divider()
@@ -116,6 +114,29 @@ struct Home:View {
                 Button("退出应用"){NSApp.terminate(nil)}.buttonStyle(.plain).keyboardShortcut("q")
             }
         }.padding(18).frame(width:332)
+    }
+    private var readingControls:some View {
+        VStack(spacing:12){
+            Picker("阅读模式",selection:$model.chinese){
+                Text("中英双语").tag(false)
+                Text("纯中文").tag(true)
+            }.labelsHidden().pickerStyle(.segmented)
+            Picker("排版",selection:$model.reflowText){
+                Text("重排阅读").tag(true)
+                Text("原刊版式").tag(false)
+            }.labelsHidden().pickerStyle(.segmented)
+            if !model.reflowText && !model.capture {
+                PermissionRow(model:model,screen:true)
+            }
+            HStack {
+                Label("中文正文字号",systemImage:"textformat.size")
+                Spacer()
+                Text("\(model.size) pt").monospacedDigit()
+                Stepper("字号",value:$model.size,in:15...26).labelsHidden()
+            }
+            Toggle("宽松行距",isOn:$model.spacious).toggleStyle(.switch).controlSize(.small)
+                .frame(maxWidth:.infinity,alignment:.leading)
+        }.padding(14).glassEffect(.regular,in:.rect(cornerRadius:18))
     }
 }
 

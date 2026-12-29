@@ -26,8 +26,11 @@ private struct ReadingOptions:View {
                 Picker("阅读版式",selection:$model.reflowText){
                     Text("重排阅读").tag(true);Text("原刊版式").tag(false)
                 }.pickerStyle(.segmented)
-                Text(model.reflowText ? "中英对齐，文字随栏宽重排。不采集窗口画面，不显示原刊图片。":"保留出版商的英文字形和图片；需要录屏权限。")
-                    .font(.callout).foregroundStyle(.secondary)
+                if model.reflowText {
+                    Text("中英对齐，无需录屏。").foregroundStyle(.secondary)
+                } else {
+                    PermissionRow(model:model,screen:true)
+                }
                 Toggle("仅显示中文",isOn:$model.chinese)
                 Stepper("中文正文　\(model.size) pt",value:$model.size,in:15...26)
                 Toggle("宽松行距",isOn:$model.spacious)
@@ -129,16 +132,17 @@ private struct Diagnostics:View {
         Form {
             Section("运行条件") {
                 LabeledContent("Apple News",value:news)
-                LabeledContent("辅助功能",value:model.trusted ? "已授权":"未授权")
-                if !model.trusted {Button("申请辅助功能权限",action:model.authorize)}
-                LabeledContent("录屏 · 仅原刊版式需要",value:model.capture ? "已授权":"未授权")
-                if !model.capture {Button("设置录屏权限"){model.settings(true)}}
+                PermissionRow(model:model)
+                if !model.trusted {
+                    Button("在 Finder 中显示应用"){NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])}
+                }
+                PermissionRow(model:model,screen:true)
                 LabeledContent("应用数据目录",value:model.configured ? "可用":"不可用")
                 LabeledContent("英语 → 简体中文",value:language)
             }
             Section("当前翻译服务") {
                 LabeledContent(model.provider.label,value:service)
-                Text("此页只检查本机状态。请在「翻译服务」点「测试翻译」验证接口，测试可能计费。").foregroundStyle(.secondary)
+                Text("接口测试请前往「翻译服务」。").foregroundStyle(.secondary)
                 if !model.lastIssue.isEmpty {Text("最近一次阅读异常：\(model.lastIssue)").textSelection(.enabled)}
                 Button("前往翻译服务"){model.section=0}
             }
